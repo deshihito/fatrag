@@ -21,20 +21,30 @@ Markdown + 先頭 frontmatter。
 
 ```markdown
 ---
-id: m4-msa2
-title: MSA2（MiniMax Sparse Attention 2）
-parent: m4
-keywords: [sparse attention, indexer, block, KV]
-related: [m4-shared-kv, m4-mflashkv]
-source: [src-msa2]
+id: sales-orders-schema
+title: 受注テーブルの定義
+parent: sales
+keywords: [受注, テーブル定義, スキーマ]
+related: [sales-customers-schema]
+source: [src-orders-table]
+classification: internal
+updated: 2026-12-04
 ---
 
-本文。1 pack だけで読める自己完結の内容にする。
+本文。原則としてソース原文のコピー（BUILD.md の原則「原文ベタ貼り可」）。
+1 pack だけで意味が成立する単位にする。
 定義は semantics.md を参照し、本文に重複させない。
 ```
 
 必須フィールド: `id`, `title`, `keywords`, `related`, `source`
-任意フィールド: `parent`（下位 index に属する場合、その index の ID）
+任意フィールド:
+- `parent`（下位 index に属する場合、その index の ID）
+- `classification`（機密区分。`public` / `internal` / `confidential` の3値。省略時は `public` として扱う）
+- `updated`（ソース側の最終更新日。`YYYY-MM-DD` 形式。実数値のスナップショットを含む pack では必須）
+
+**後方互換**: 任意フィールドは追加フィールドであり、必須5フィールドの意味と検証条件は
+従来と変わらない。任意フィールドを省略した既存の受け皿は、そのまま検証を通る。
+社内運用では `classification` が必須化される（`enterprise.md`）。
 
 規則:
 - `id` は英小文字・数字・ハイフン、リポジトリ内で一意、内容が同じなら変えない（安定 ID）。
@@ -43,16 +53,17 @@ source: [src-msa2]
   （範囲外は警告であり、検証の不合格理由にはしない）。
 - `related` は実在する関係だけ。双方向でなくてよいが、リンク先 ID は実在すること。
 - `source` は `MANIFEST.json` のソース ID を指す。
+- `classification` の値は上記3値以外を使わない。
 
 ## index の形式
 
-`index.json`（`scripts/build_index.py` が生成）:
+`index.json`（`scripts/build_index.py` または CLI の `fatrag index` が生成）:
 
 ```json
 {
   "packs": [
-    {"id": "m4-msa2", "file": "packs/m4-msa2.md", "title": "...",
-     "parent": "m4", "keywords": ["..."], "related": ["..."]}
+    {"id": "sales-orders-schema", "file": "packs/sales-orders-schema.md", "title": "...",
+     "parent": "sales", "keywords": ["..."], "related": ["..."]}
   ]
 }
 ```
@@ -69,7 +80,10 @@ source: [src-msa2]
 ```json
 {
   "sources": [
-    {"id": "src-msa2", "locator": "原典の場所（URL / パス / 節）", "covered_by": ["m4-msa2"]}
+    {"id": "src-orders-table", "locator": "原典の場所（URL / パス / テーブル名等）",
+     "covered_by": ["sales-orders-schema"],
+     "sha256": "ソース内容の SHA-256（任意）",
+     "fetched_at": "2026-12-04T00:00:00Z"}
   ]
 }
 ```
@@ -79,6 +93,11 @@ source: [src-msa2]
   validate では警告として数える）。
 - pack の `source` と manifest の `covered_by` は一致させる（build_index は照合しない。
   validate が両方向を検査する）。
+- `sha256` / `fetched_at` は任意フィールド（後方互換: 無い manifest も検証を通る）。
+  再取り込みを行う対象では両方を付け、旧 manifest との `sha256` 比較で
+  追加・変更・削除を機械判定する（`BUILD.md` の再取り込み手順）。
+- 機械ルールで除外したソースは、エントリを残したまま除外であることが分かる形で記録する
+  （例: `"excluded": "個人情報を含む列"`）。黙って落とさない。
 
 ## semantics.md の形式
 
@@ -100,3 +119,6 @@ source: [src-msa2]
 警告（exit 0）:
 - pack 本文がサイズ目安の範囲外
 - missing ソースの存在
+
+社内運用（`--enterprise`）での追加ゲートは `enterprise.md` に定義する。
+このファイルの検証条件自体は緩和しない。
