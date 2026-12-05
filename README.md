@@ -65,6 +65,7 @@ Git リポジトリ形式の知識ベース（受け皿）と、その構築仕�
 - `scripts/` — 仕様の参照実装（Python、標準ライブラリのみ）
   - `build_index.py` — pack の frontmatter から `index.json` と `INDEX.md` を機械生成する
   - `validate.py` — 受け皿の決定的検証（リンク切れ、孤児、manifest 欠落、到達可能性）
+  - `search.py` — `index.json` への決定的キーワード検索（NFKC＋casefold 正規化、部分一致、複数語は AND）
 
 ## 実例について
 
