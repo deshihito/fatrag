@@ -7,8 +7,8 @@
 *A deterministic, embedding-free, Git-native RAG knowledge receptacle specification & reference toolkit for LLMs.*
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20(stdlib%20only)-3776AB.svg)](scripts/)
-[![Dependencies: Zero](https://img.shields.io/badge/Dependencies-0-brightgreen.svg)](scripts/)
+[![Rust 2021](https://img.shields.io/badge/Rust-2021%20(single%20binary)-DEA584.svg)](src/)
+[![Runtime Dependencies: Zero](https://img.shields.io/badge/Runtime%20Deps-0-brightgreen.svg)](Cargo.toml)
 [![Scale: Up to 216k packs](https://img.shields.io/badge/Scale-up%20to%20216%2C000%20packs-6366F1.svg)](SPEC.md)
 [![Multimodal](https://img.shields.io/badge/Multimodal-text%20%7C%20image%20%7C%20pdf%20%7C%20audio%20%7C%20video%20%7C%20table-0EA5E9.svg)](profiles/multimodal.md)
 
@@ -20,7 +20,7 @@
 
 **fatrag** は、DB スキーマ・社内規程・コードベース・Wiki・非テキスト資産（画像・PDF・音声・動画・表データ）を、**embedding モデルなしで LLM に装着できる Git リポジトリ形式の知識ベース（受け皿）** として構築・検証・検索するためのオープン仕様と参照実装です。
 
-常駐サーバもベクトル DB も必要ありません。成果物はプレーンな Git リポジトリそのものであり、読む側の AI はリポジトリを渡されるだけで `READ.md` の手順に従って即座に知識を参照できます。ローカル環境では CLI（[`CLI.md`](CLI.md) / [`scripts/`](scripts/)）から同じ手順を決定的に実行でき、MCP サーバの有無にも依存しません。
+常駐サーバもベクトル DB も必要ありません。成果物はプレーンな Git リポジトリそのものであり、読む側の AI はリポジトリを渡されるだけで `READ.md` の手順に従って即座に知識を参照できます。ローカル環境では **Rust 製の単一バイナリ CLI `fatrag`**（[`CLI.md`](CLI.md) / [`src/`](src/)）から同じ手順を高速かつ決定的に実行でき、MCP サーバにもランタイムにも依存しません。
 
 ---
 
@@ -31,7 +31,7 @@
 | **インフラ** | Embedding API + ベクトル DB + 検索サーバ | **Git リポジトリのみ**（常駐プロセス不要） |
 | **検索の再現性** | 類似度スコア依存（モデル更新で結果が変動） | **決定的**（NFKC + casefold 部分一致 / AND、スコア付けなし） |
 | **情報劣化** | チャンク分割・要約による文脈欠落 | **原文ベタ貼り**（1 pack = 意味が完結する単位、無発明原則） |
-| **検証と差分管理** | 網羅性・リンク切れの機械検証が困難 | `MANIFEST.json` + `validate.py` で**カバレッジ・到達性・機密を機械検証** |
+| **検証と差分管理** | 網羅性・リンク切れの機械検証が困難 | `MANIFEST.json` + `fatrag validate` で**カバレッジ・到達性・機密を機械検証** |
 | **バージョン管理 / 権限** | 専用 DB 側で別途実装が必要 | **Git の履歴・PR レビュー・リポジトリ権限**をそのまま活用 |
 | **マルチモーダル** | マルチモーダル embedding モデルに依存 | `assets/` 原本 + Markdown サイドカー pack の **2 段階遅延ロード** |
 
@@ -83,10 +83,18 @@ flowchart LR
 
 ### 前提条件
 
-- **Python 3.10 以上**（標準ライブラリのみ。`pip install` 不要）
+- **Rust（Cargo）** — `cargo build --release` で単一バイナリ `target/release/fatrag` を生成（実行時ランタイム不要）
 - **Git**
 
-### 1. AI エージェントで受け皿を構築する
+### 1. ビルド
+
+```bash
+cargo build --release
+# 必要に応じて PATH へインストール:
+cargo install --path .
+```
+
+### 2. AI エージェントで受け皿を構築する
 
 対象コーパスに合うプロファイル（[`profiles/`](profiles/)）を選び、[`BUILD.md`](BUILD.md) と一緒にコーディングエージェント（Claude Code / Codex / Devin 等）へ渡します。
 
@@ -94,37 +102,41 @@ flowchart LR
 - 出力先リポジトリパス
 - 公開範囲（`public` / `private`、社内利用の既定は `private`）
 
-エージェントは [`SPEC.md`](SPEC.md) に従って `MANIFEST.json`・`packs/`・`semantics.md`・`READ.md` を生成し、`validate.py` がすべて通過するまで自動で修復します。
+エージェントは [`SPEC.md`](SPEC.md) に従って `MANIFEST.json`・`packs/`・`semantics.md`・`READ.md` を生成し、`fatrag validate` がすべて通過するまで自動で修復します。
 
-### 2. 参照スクリプトで生成・検証・検索する
+### 3. `fatrag` CLI で生成・検証・検索する
 
-構築済みの受け皿ディレクトリ `<receptacle-dir>` に対して、以下をローカルで直接実行できます。
+構築済みの受け皿ディレクトリ `<receptacle-dir>` に対して、ネイティブバイナリで高速に実行できます。
 
 ```bash
 # index.json / INDEX.md / 最大3階層の下位 index/**/*.md を機械生成
-python3 scripts/build_index.py <receptacle-dir>
+fatrag index <receptacle-dir>
 
 # 構造・リンク・3ホップ到達性・MANIFEST網羅性・asset整合性・機密ゲートを検証
-python3 scripts/validate.py <receptacle-dir> --enterprise --json
+fatrag validate <receptacle-dir> --enterprise --json
 
 # 決定的キーワード検索（NFKC + casefold、AND一致、ドメイン・機密区分・モダリティ絞り込み）
-python3 scripts/search.py <receptacle-dir> --parent sales --max-classification internal --modality text 受注
+fatrag search <receptacle-dir> --parent sales --max-classification internal --modality text 受注
 
 # pack 本文と関連 pack の取得（--asset-path で非テキスト原本パス/URIを取得）
-python3 scripts/get.py <receptacle-dir> sales-orders-schema --related
-python3 scripts/get.py <receptacle-dir> er-diagram --asset-path
+fatrag get <receptacle-dir> sales-orders-schema --related
+fatrag get <receptacle-dir> er-diagram --asset-path
+
+# INDEX.md / semantics.md の表示
+fatrag ls <receptacle-dir>
+fatrag semantics <receptacle-dir>
 
 # 機密情報・PII の決定的スキャン（検出値はマスク表示）
-python3 scripts/scan.py <receptacle-dir>
+fatrag scan <receptacle-dir>
 
 # 新旧 MANIFEST.json の sha256 差分判定（増分更新用）
-python3 scripts/diff_manifest.py <old-manifest.json> <new-manifest.json>
+fatrag diff <old-manifest.json> <new-manifest.json>
 ```
 
-### 3. テストスイートの実行
+### 4. テストスイートの実行
 
 ```bash
-python3 -m unittest discover -s tests -v
+cargo test
 ```
 
 ---
@@ -150,8 +162,8 @@ mime: image/png
 ```
 
 - **サイドカー本文**: OCR 全文・図表ラベル・`[mm:ss]` タイムスタンプ付き文字起こしなど、原本から抽出した事実のみを記載。
-- **2 段階遅延ロード**: 読み手はまずサイドカー本文を読み、視覚・聴覚確認が必要な時だけ `get.py --asset-path` 等で原本を開く。
-- **決定的検証**: `validate.py` が `assets/` 外へのパストラバーサル拒否、ファイル実在、SHA-256 照合、10 MiB 超過警告（Git LFS / 外部 URI 推奨）を自動検査。
+- **2 段階遅延ロード**: 読み手はまずサイドカー本文を読み、視覚・聴覚確認が必要な時だけ `fatrag get --asset-path` 等で原本を開く。
+- **決定的検証**: `fatrag validate` が `assets/` 外へのパストラバーサル拒否、ファイル実在、SHA-256 照合、10 MiB 超過警告（Git LFS / 外部 URI 推奨）を自動検査。
 
 ---
 
@@ -190,18 +202,19 @@ mime: image/png
 | [`profiles/wiki-kb.md`](profiles/wiki-kb.md) | Wiki・ナレッジベース・チケット |
 | [`profiles/multimodal.md`](profiles/multimodal.md) | 画像・PDF・音声・動画・表データ |
 
-### 参照実装（[`scripts/`](scripts/)）とテスト（[`tests/`](tests/)）
+### Rust 実装（[`src/`](src/)）とテスト（[`tests/`](tests/)）
 
 | ファイル | 機能 |
 |---|---|
-| [`scripts/frontmatter.py`](scripts/frontmatter.py) | 厳密 frontmatter パーサ（BOM/CRLF・インライン/ブロック配列対応）・共通バリデータ |
-| [`scripts/build_index.py`](scripts/build_index.py) | `index.json`、`INDEX.md`、最大 3 階層の下位 `index/**/*.md` の機械生成 |
-| [`scripts/validate.py`](scripts/validate.py) | 構造・リンク切れ・孤児・3 ホップ到達性・MANIFEST・asset SHA-256・`--enterprise` 検証 |
-| [`scripts/search.py`](scripts/search.py) | 決定的キーワード検索（`--parent` / `--max-classification` / `--modality` / `--json`） |
-| [`scripts/get.py`](scripts/get.py) | pack・`--related`・`--asset-path` の取得（`--max-classification` 対応） |
-| [`scripts/scan.py`](scripts/scan.py) | 認証情報・秘密鍵・PII パターンの決定的スキャン（値マスク表示） |
-| [`scripts/diff_manifest.py`](scripts/diff_manifest.py) | 新旧 `MANIFEST.json` の `sha256` 差分判定 |
-| [`tests/test_fatrag.py`](tests/test_fatrag.py) | 標準ライブラリのみの単体・結合テストスイート |
+| [`src/frontmatter.rs`](src/frontmatter.rs) | 厳密 frontmatter パーサ（BOM/CRLF・インライン/ブロック配列対応）・共通バリデータ |
+| [`src/index.rs`](src/index.rs) | `index.json`、`INDEX.md`、最大 3 階層の下位 `index/**/*.md` の機械生成 |
+| [`src/validate.rs`](src/validate.rs) | 構造・リンク切れ・孤児・3 ホップ到達性・MANIFEST・asset SHA-256・`--enterprise` 検証 |
+| [`src/search.rs`](src/search.rs) | 決定的キーワード検索（`--parent` / `--max-classification` / `--modality` / `--json`） |
+| [`src/get.rs`](src/get.rs) | pack・`--related`・`--asset-path` の取得（`--max-classification` 対応） |
+| [`src/scan.rs`](src/scan.rs) | 認証情報・秘密鍵・PII パターンの決定的スキャン（値マスク表示） |
+| [`src/diff.rs`](src/diff.rs) | 新旧 `MANIFEST.json` の `sha256` 差分判定 |
+| [`src/cli.rs`](src/cli.rs) / [`src/main.rs`](src/main.rs) | 単一バイナリ CLI エントリポイント（`index` / `validate` / `scan` / `diff` / `ls` / `search` / `get` / `semantics`） |
+| [`tests/integration_test.rs`](tests/integration_test.rs) | Rust 結合・単体テストスイート（`cargo test`） |
 
 ---
 
@@ -210,8 +223,8 @@ mime: image/png
 社内・機密データを扱う場合は [`enterprise.md`](enterprise.md) に従います。
 
 - **Private 既定**: 受け皿リポジトリは既定で `private` とし、閲覧権限は Git ホスト側のリポジトリ権限で制御します。
-- **機密区分（`classification`）**: `--enterprise` 検証では全 pack に `public` / `internal` / `confidential` の明示を必須化し、`search.py` / `get.py` で `--max-classification` による上限フィルタを強制できます。
-- **機密ゲート（`scan.py`）**: API キー・秘密鍵・アクセストークン・個人情報パターンを push 前に機械検出し、検出値はマスクして報告します。
+- **機密区分（`classification`）**: `--enterprise` 検証では全 pack に `public` / `internal` / `confidential` の明示を必須化し、`fatrag search` / `fatrag get` で `--max-classification` による上限フィルタを強制できます。
+- **機密ゲート（`fatrag scan`）**: API キー・秘密鍵・アクセストークン・個人情報パターンを push 前に機械検出し、検出値はマスクして報告します。
 - **パストラバーサル対策**: `parent`・`id`・`asset`・index リンクのすべてでディレクトリ外への逸脱を拒否します。
 
 ---
@@ -219,13 +232,13 @@ mime: image/png
 ## Roadmap
 
 - ダミー社内 DB を題材にした完成リポジトリ実例（`examples/db-mini`）の追加
-- [`CLI.md`](CLI.md) 準拠の Rust 製ネイティブバイナリ `fatrag` 実装（Python 参照実装との出力一致テスト付き）
+- `fatrag init` / `fatrag manifest` / `fatrag import` 構築補助サブコマンドの実装と GitHub Releases によるクロスプラットフォーム配布
 
 ---
 
 ## Contributing
 
-Issue や Pull Request を歓迎します。仕様変更やスクリプト修正を行う場合は、`python3 -m unittest discover -s tests -v` がすべて通過することを確認してください。
+Issue や Pull Request を歓迎します。仕様変更や実装修正を行う場合は、`cargo test` がすべて通過することを確認してください。
 
 ## License
 

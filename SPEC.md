@@ -48,7 +48,7 @@ updated: 2026-12-04
 - `updated`（ソース側の最終更新日。`YYYY-MM-DD` 形式。実数値のスナップショットを含む pack では必須）
 - `modality`（メディア種別。`text` / `image` / `pdf` / `audio` / `video` / `table` の6値。省略時は `text` として扱う）
 - `asset`（非テキスト原本の場所。`assets/<path>` の相対パス、または `https://` / `s3://` / `gs://` 等の外部 URI。`modality` が `text` 以外の pack では必須）
-- `asset_sha256`（`asset` 原本の SHA-256。64桁小文字16進数。ローカル `assets/` の場合は `validate.py` が実体ハッシュと照合する）
+- `asset_sha256`（`asset` 原本の SHA-256。64桁小文字16進数。ローカル `assets/` の場合は `fatrag validate` が実体ハッシュと照合する）
 - `mime`（原本の MIME タイプ。例: `image/png`, `application/pdf`, `audio/mpeg`）
 - `pages` / `duration` / `dimensions`（PDF ページ範囲・音声/動画の再生長や区間・画像解像度などの補助メタデータ）
 
@@ -72,7 +72,7 @@ updated: 2026-12-04
 
 ## index の形式
 
-`index.json`（`scripts/build_index.py` または CLI の `fatrag index` が生成）:
+`index.json`（`fatrag index` が生成）:
 
 ```json
 {
@@ -126,7 +126,7 @@ updated: 2026-12-04
 - データのフィールド・単位（該当する場合）
 - 分類軸（index の階層が何に従っているか）
 
-## 検証条件（scripts/validate.py）
+## 検証条件（`fatrag validate`）
 
 不合格（exit 1）:
 - frontmatter の解析エラー、必須フィールドの欠落、ID の重複・文字種違反・ファイル名不一致
