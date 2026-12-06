@@ -4,6 +4,74 @@ use std::fs;
 use std::path::Path;
 use unicode_normalization::UnicodeNormalization;
 
+/// Rule-based English inflection normalization (light suffix stripper).
+///
+/// Deterministic and applied identically to the indexed text (title /
+/// keywords) and to query terms, so an inflected form on one side matches
+/// the base form on the other (`attended` <-> `attend`, `events` <-> `event`).
+/// Only ASCII letter tokens are affected; all other text passes through.
+fn stem_en(word: &str) -> String {
+    let n = word.len();
+    if n <= 3 || word.bytes().all(|b| b.is_ascii_digit()) {
+        return word.to_string();
+    }
+    if word.ends_with("ies") && n > 4 {
+        return format!("{}y", &word[..n - 3]);
+    }
+    if word.ends_with("ing") && n > 5 {
+        let mut base = &word[..n - 3];
+        let b = base.as_bytes();
+        if b.len() >= 2 && b[b.len() - 1] == b[b.len() - 2] && !matches!(b[b.len() - 1], b'l' | b's' | b'z') {
+            base = &base[..base.len() - 1];
+        }
+        return base.to_string();
+    }
+    if word.ends_with("ed") && n > 4 {
+        let mut base = &word[..n - 2];
+        let b = base.as_bytes();
+        if b.len() >= 2 && b[b.len() - 1] == b[b.len() - 2] && !matches!(b[b.len() - 1], b'l' | b's' | b'z') {
+            base = &base[..base.len() - 1];
+        }
+        return base.to_string();
+    }
+    if word.ends_with("es") && n > 4 && matches!(word.as_bytes()[n - 3], b's' | b'x' | b'z' | b'h' | b'o') {
+        return word[..n - 2].to_string();
+    }
+    if word.ends_with('s') && !word.ends_with("ss") && n > 3 {
+        return word[..n - 1].to_string();
+    }
+    if word.ends_with("ly") && n > 5 {
+        return word[..n - 2].to_string();
+    }
+    word.to_string()
+}
+
+fn is_latin_token_char(ch: char) -> bool {
+    ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_'
+}
+
+/// Apply `stem_en` to every maximal `[a-z0-9_]` run in an already
+/// case-folded string; separators and non-Latin text are preserved.
+fn stem_latin_tokens(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut tok = String::new();
+    for ch in text.chars() {
+        if is_latin_token_char(ch) {
+            tok.push(ch);
+        } else {
+            if !tok.is_empty() {
+                out.push_str(&stem_en(&tok));
+                tok.clear();
+            }
+            out.push(ch);
+        }
+    }
+    if !tok.is_empty() {
+        out.push_str(&stem_en(&tok));
+    }
+    out
+}
+
 pub fn normalize(text: &str) -> String {
     let nfkc: String = text.nfkc().collect();
     // Unicode casefold: to_lowercase() handles almost all Unicode; handle German 'ß' -> "ss" explicitly
@@ -17,7 +85,7 @@ pub fn normalize(text: &str) -> String {
             }
         }
     }
-    out
+    stem_latin_tokens(&out)
 }
 
 fn term_hits(term: &str, pack: &Value) -> Result<bool, String> {
@@ -78,6 +146,32 @@ pub fn search_packs(
     max_classification: Option<&str>,
     modality: Option<&str>,
 ) -> Result<Vec<Value>, String> {
+    search_packs_mode(root, raw_terms, parent_prefix, max_classification, modality, false)
+}
+
+/// Like `search_packs`, but with `partial = true` the result also includes
+/// packs that match only some of the terms (for questions whose evidence is
+/// spread across several packs). Ordering stays deterministic: packs matching
+/// more terms come first, ties keep index order. Full matches therefore
+/// always precede partial ones. No probabilistic scoring is involved.
+pub fn search_packs_partial(
+    root: &Path,
+    raw_terms: &[String],
+    parent_prefix: Option<&str>,
+    max_classification: Option<&str>,
+    modality: Option<&str>,
+) -> Result<Vec<Value>, String> {
+    search_packs_mode(root, raw_terms, parent_prefix, max_classification, modality, true)
+}
+
+fn search_packs_mode(
+    root: &Path,
+    raw_terms: &[String],
+    parent_prefix: Option<&str>,
+    max_classification: Option<&str>,
+    modality: Option<&str>,
+    partial: bool,
+) -> Result<Vec<Value>, String> {
     if raw_terms.is_empty() {
         return Err("at least one keyword is required".to_string());
     }
@@ -122,7 +216,7 @@ pub fn search_packs(
         .and_then(|v| v.as_array())
         .ok_or_else(|| format!("cannot read {}: index.json must contain a 'packs' list", index_path.display()))?;
 
-    let mut hits = Vec::new();
+    let mut hits: Vec<(Value, usize)> = Vec::new();
     for p in packs {
         if p.as_object().and_then(|o| o.get("id")).and_then(|v| v.as_str()).is_none() {
             return Err(format!("cannot read {}: invalid pack entry in index.json", index_path.display()));
@@ -142,16 +236,41 @@ pub fn search_packs(
                 continue;
             }
         }
-        let mut all_hit = true;
+        let mut matched = 0usize;
         for t in &terms {
-            if !term_hits(t, p)? {
-                all_hit = false;
-                break;
+            if term_hits(t, p)? {
+                matched += 1;
             }
         }
-        if all_hit {
-            hits.push(p.clone());
+        if matched == terms.len() || (partial && matched > 0) {
+            hits.push((p.clone(), matched));
         }
     }
-    Ok(hits)
+    if partial {
+        // Stable sort: more matched terms first, index order within a tier.
+        hits.sort_by(|a, b| b.1.cmp(&a.1));
+    }
+    Ok(hits.into_iter().map(|(p, _)| p).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize;
+
+    #[test]
+    fn inflection_normalization_is_symmetric() {
+        // inflected query forms and base forms in keywords converge
+        assert_eq!(normalize("attended"), normalize("attend"));
+        assert_eq!(normalize("events"), normalize("event"));
+        assert_eq!(normalize("running"), normalize("run"));
+        assert_eq!(normalize("stopped"), normalize("stop"));
+        assert_eq!(normalize("babies"), normalize("baby"));
+        assert_eq!(normalize("classes"), normalize("class"));
+        assert_eq!(normalize("quickly"), normalize("quick"));
+        // short words, digits and non-Latin text are untouched
+        assert_eq!(normalize("2023"), "2023");
+        assert_eq!(normalize("受注 テーブル"), "受注 テーブル");
+        // stemming applies per token inside phrases, separators preserved
+        assert_eq!(normalize("Attended the EVENTS"), "attend the event");
+    }
 }

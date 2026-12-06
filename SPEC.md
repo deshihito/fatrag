@@ -85,6 +85,9 @@ updated: 2026-12-04
 }
 ```
 （`summary` / `classification` / `updated` / `modality` / `asset` / `mime` は pack に定義がある場合のみ出力する。これにより、読み手や CLI は pack 本文や原本を開かずに概要・機密区分・鮮度・モダリティを判定できる。）
+（`keywords` は frontmatter の値そのものに加え、`updated` がある場合は index 生成時に
+日付から機械導出したトークン（ISO 日付・西暦年・英語月名・`月名 西暦年`・日・月番号）が
+末尾に自動追加される。frontmatter 側は変更されない。詳細は `CLI.md` の `fatrag index` を参照。）
 
 `INDEX.md` および `index/**/*.md` は同じ情報の人間（AI）可読版。階層と掲載方針:
 - 第1階層（`INDEX.md`）: `parent` を持たないエントリと、第2階層（`index/<domain>.md`）へのリンクを載せる。

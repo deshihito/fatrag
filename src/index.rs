@@ -1,4 +1,4 @@
-use crate::frontmatter::{fm_get_list, fm_get_str, parse_pack, parse_parent_segments};
+use crate::frontmatter::{fm_get_list, fm_get_str, is_valid_date, parse_pack, parse_parent_segments};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -35,6 +35,37 @@ pub struct IndexJson {
 pub struct BuildIndexSummary {
     pub packs: usize,
     pub sub_indexes: usize,
+}
+
+const MONTH_NAMES: [&str; 12] = [
+    "january", "february", "march", "april", "may", "june",
+    "july", "august", "september", "october", "november", "december",
+];
+
+/// Searchable tokens derived mechanically from an ISO `updated` date
+/// (`YYYY-MM-DD`). Dates live in frontmatter, not in pack bodies, so without
+/// this derivation a date mentioned in a question can never match anything.
+/// The index builder appends these to the pack's index keywords (frontmatter
+/// itself is never modified). Deterministic; no other fields are derived.
+pub fn date_keyword_tokens(iso: &str) -> Vec<String> {
+    if !is_valid_date(iso) {
+        return Vec::new();
+    }
+    let year = &iso[0..4];
+    let month: usize = iso[5..7].parse().unwrap_or(0);
+    let day: u32 = iso[8..10].parse().unwrap_or(0);
+    if month == 0 || month > 12 {
+        return Vec::new();
+    }
+    let month_name = MONTH_NAMES[month - 1];
+    vec![
+        iso.to_string(),
+        year.to_string(),
+        month_name.to_string(),
+        format!("{month_name} {year}"),
+        day.to_string(),
+        month.to_string(),
+    ]
 }
 
 fn sorted_md_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
@@ -129,16 +160,26 @@ pub fn build_index(root: &Path) -> Result<BuildIndexSummary, Vec<String>> {
             .map(|s| s.to_string())
             .unwrap_or(stem);
 
+        let updated = fm_get_str(&fm, "updated").map(|s| s.to_string());
+        let mut keywords = fm_get_list(&fm, "keywords");
+        if let Some(ref upd) = updated {
+            for tok in date_keyword_tokens(upd) {
+                if !keywords.contains(&tok) {
+                    keywords.push(tok);
+                }
+            }
+        }
+
         packs.push(IndexPackEntry {
             id,
             file: format!("packs/{fname}"),
             title: fm_get_str(&fm, "title").unwrap_or("").to_string(),
             parent,
-            keywords: fm_get_list(&fm, "keywords"),
+            keywords,
             related: fm_get_list(&fm, "related"),
             summary: fm_get_str(&fm, "summary").map(|s| s.to_string()),
             classification: fm_get_str(&fm, "classification").map(|s| s.to_string()),
-            updated: fm_get_str(&fm, "updated").map(|s| s.to_string()),
+            updated,
             modality: fm_get_str(&fm, "modality").map(|s| s.to_string()),
             asset: fm_get_str(&fm, "asset").map(|s| s.to_string()),
             mime: fm_get_str(&fm, "mime").map(|s| s.to_string()),
@@ -236,4 +277,23 @@ pub fn build_index(root: &Path) -> Result<BuildIndexSummary, Vec<String>> {
         packs: packs.len(),
         sub_indexes: sub_index_count,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::date_keyword_tokens;
+
+    #[test]
+    fn date_tokens_cover_question_forms() {
+        let toks = date_keyword_tokens("2023-05-08");
+        assert_eq!(
+            toks,
+            vec!["2023-05-08", "2023", "may", "may 2023", "8", "5"]
+        );
+        // invalid dates derive nothing
+        assert!(date_keyword_tokens("2023-13-01").is_empty());
+        assert!(date_keyword_tokens("not-a-date").is_empty());
+        assert!(date_keyword_tokens("2023-02-29").is_empty());
+        assert_eq!(date_keyword_tokens("2024-02-29")[3], "february 2024");
+    }
 }

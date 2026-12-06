@@ -572,3 +572,62 @@ fn test_multimodal_valid_and_failures() {
     assert!(out.contains("must reside inside assets/"));
     assert!(out.contains("asset_sha256 mismatch"));
 }
+
+#[test]
+fn test_partial_search_and_date_keywords() {
+    let tmp = TempDir::new("partial-date");
+    // pack with an `updated` date: date tokens are derived at index time
+    write_pack(
+        &tmp.path,
+        "p-trip",
+        PackSpec {
+            title: Some("Trip notes"),
+            keywords: Some("[camping, tents]"),
+            updated: Some("2023-05-08"),
+            ..Default::default()
+        },
+    );
+    write_pack(
+        &tmp.path,
+        "p-cook",
+        PackSpec {
+            title: Some("Cooking notes"),
+            keywords: Some("[camping, recipes]"),
+            ..Default::default()
+        },
+    );
+    assert_eq!(run_cli(&["index", tmp.path.to_str().unwrap()]).status.code(), Some(0));
+
+    // date words hit p-trip via derived keywords (may / 2023 are not authored)
+    let r_date = run_cli(&[
+        "search", tmp.path.to_str().unwrap(), "--json", "may", "2023",
+    ]);
+    assert_eq!(r_date.status.code(), Some(0));
+    let data: Value = serde_json::from_str(&stdout_str(&r_date)).unwrap();
+    assert_eq!(data["packs"].as_array().unwrap().len(), 1);
+    assert_eq!(data["packs"][0]["id"], "p-trip");
+
+    // inflected query form matches authored base form
+    let r_infl = run_cli(&[
+        "search", tmp.path.to_str().unwrap(), "--json", "tent",
+    ]);
+    assert_eq!(r_infl.status.code(), Some(0));
+    let data: Value = serde_json::from_str(&stdout_str(&r_infl)).unwrap();
+    assert_eq!(data["packs"][0]["id"], "p-trip");
+
+    // strict AND: no pack has both "tents" and "recipes" -> exit 1, no hits
+    let r_and = run_cli(&[
+        "search", tmp.path.to_str().unwrap(), "--json", "tents", "recipes",
+    ]);
+    assert_eq!(r_and.status.code(), Some(1));
+
+    // --partial: both packs match one term; index order kept within the tier
+    let r_part = run_cli(&[
+        "search", tmp.path.to_str().unwrap(), "--json", "--partial", "tents", "recipes",
+    ]);
+    assert_eq!(r_part.status.code(), Some(0));
+    let data: Value = serde_json::from_str(&stdout_str(&r_part)).unwrap();
+    let ids: Vec<&str> = data["packs"].as_array().unwrap()
+        .iter().map(|p| p["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, vec!["p-cook", "p-trip"]);
+}

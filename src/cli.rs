@@ -2,7 +2,7 @@ use crate::diff::diff_manifests;
 use crate::get::get_pack;
 use crate::index::build_index;
 use crate::scan::scan_receptacle;
-use crate::search::search_packs;
+use crate::search::{search_packs, search_packs_partial};
 use crate::validate::validate_receptacle;
 use serde_json::json;
 use std::fs;
@@ -17,7 +17,7 @@ Usage:
   fatrag scan <dir> [--json]
   fatrag diff <old-manifest> <new-manifest> [--json]
   fatrag ls <dir>
-  fatrag search <dir> [--json] [--parent <prefix>] [--max-classification <level>] [--modality <type>] [--] <keyword...>
+  fatrag search <dir> [--json] [--partial] [--parent <prefix>] [--max-classification <level>] [--modality <type>] [--] <keyword...>
   fatrag get <dir> <pack-id> [--related] [--max-classification <level>] [--asset-path]
   fatrag semantics <dir>
   fatrag --version | --help
@@ -254,6 +254,7 @@ fn cmd_semantics(args: &[String]) -> i32 {
 
 fn cmd_search(args: &[String]) -> i32 {
     let mut as_json = false;
+    let mut partial = false;
     let mut parent_prefix: Option<String> = None;
     let mut max_cls: Option<String> = None;
     let mut modality: Option<String> = None;
@@ -275,6 +276,10 @@ fn cmd_search(args: &[String]) -> i32 {
             }
             "--json" => {
                 as_json = true;
+                i += 1;
+            }
+            "--partial" => {
+                partial = true;
                 i += 1;
             }
             "--parent" => {
@@ -314,20 +319,31 @@ fn cmd_search(args: &[String]) -> i32 {
 
     if positional.len() < 2 {
         eprintln!(
-            "usage: fatrag search <dir> [--json] [--parent <prefix>] [--max-classification <level>] [--modality <type>] [--] <keyword...>"
+            "usage: fatrag search <dir> [--json] [--partial] [--parent <prefix>] [--max-classification <level>] [--modality <type>] [--] <keyword...>"
         );
         return 2;
     }
 
     let root = Path::new(&positional[0]);
     let terms = &positional[1..];
-    match search_packs(
-        root,
-        terms,
-        parent_prefix.as_deref(),
-        max_cls.as_deref(),
-        modality.as_deref(),
-    ) {
+    let search_result = if partial {
+        search_packs_partial(
+            root,
+            terms,
+            parent_prefix.as_deref(),
+            max_cls.as_deref(),
+            modality.as_deref(),
+        )
+    } else {
+        search_packs(
+            root,
+            terms,
+            parent_prefix.as_deref(),
+            max_cls.as_deref(),
+            modality.as_deref(),
+        )
+    };
+    match search_result {
         Ok(hits) => {
             if as_json {
                 println!(

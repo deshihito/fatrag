@@ -80,6 +80,11 @@ fatrag の構築と読みを、シェルから実行するための CLI の仕�
 - 入力: 受け皿ディレクトリ。
 - 動作: pack の frontmatter から `index.json` と `INDEX.md`、および下位 index を
   機械生成する（`BUILD.md` Step 4 に対応）。
+  frontmatter に `updated`（`YYYY-MM-DD`）がある pack では、日付から機械的に
+  導出した検索トークン（ISO 日付、西暦年、英語月名、`月名 西暦年`、日、月番号）を
+  index 側の `keywords` 末尾に自動追加する（重複は除く）。日付は本文ではなく
+  メタデータ側にしか存在しないため、これが無いと日付に言及する検索語は
+  構造的に一致できない。frontmatter 自体は変更しない。
 - 出力: index した pack 数と下位 index 数。
 - 終了コード: 成功 `0`。frontmatter の解析に失敗した pack がある場合は `1`
   （該当ファイル名を標準エラーに出す）。
@@ -121,29 +126,40 @@ fatrag の構築と読みを、シェルから実行するための CLI の仕�
 - 動作: `INDEX.md` の内容を標準出力に出す（`READ.md` 手順1に対応）。
 - 終了コード: 成功 `0`。`INDEX.md` が無ければ `2`。
 
-### `fatrag search <dir> [--json] [--parent <prefix>] [--max-classification <level>] [--modality <type>] [--] <keyword...>`
+### `fatrag search <dir> [--json] [--partial] [--parent <prefix>] [--max-classification <level>] [--modality <type>] [--] <keyword...>`
 
 - 入力: 1つ以上のキーワード。
   - `--parent <prefix>`: 指定したドメインまたはサブドメイン配下の pack のみに絞り込む（`<prefix>` 完全一致または `<prefix>/...`）。
   - `--max-classification <level>`: 指定した機密区分（`public` / `internal` / `confidential`）以下の pack のみに絞り込む。
   - `--modality <type>`: 指定したメディア種別（`text` / `image` / `pdf` / `audio` / `video` / `table`）の pack のみに絞り込む（省略された pack は `text` 扱い）。
+  - `--partial`: 証拠が複数 pack に分散する質問向けの opt-in 拡張（下記の一致の定義を参照）。既定は付けない。
   - `--`: 以降をすべて検索キーワードとして扱う（`-` で始まる語を検索する場合）。
 - 動作: `index.json` の `title` / `keywords` に対する決定的なキーワード一致で
   候補 pack を返す（`READ.md` 手順1〜2の探索に対応）。
   embedding は使わない。
   下位 index に属する pack は、その所属も併せて返す。
 - 一致の定義（実装はこれ以外をしてはならない）:
-  - 正規化は、検索語・`title`・`keywords` の各要素のすべてに対して
-    Unicode NFKC 正規化と casefold のみを行う。分かち書き、形態素解析、
-    stemming、カナ変換は行わない。
+  - 正規化は、検索語・`title`・`keywords` の各要素のすべてに対して同一の
+    規則を適用する: Unicode NFKC 正規化と casefold に加え、英単語
+    （`[a-z0-9_]` の連続）に対する規則ベースの活用正規化（複数形・過去形・
+    進行形等の接尾辞除去）を行う。これにより `attended` と `attend`、
+    `events` と `event` のような活用差は両側で吸収される。分かち書き、
+    形態素解析、カナ変換は行わない。活用正規化は決定的であり、
+    確率的な処理や辞書引きは含まない。
   - 1つの検索語は、正規化後の文字列が `title` またはいずれか1つの
     `keywords` 要素の中に部分文字列として含まれればヒットとする
     （完全一致ではない。複数要素にまたがる一致はヒットとしない）。
   - 複数の検索語は AND とする。すべての検索語がヒットした pack だけを返す。
     OR が必要な場合はコマンドを分けて実行する。
+  - `--partial` を付けた場合のみ、全語一致の pack に加えて、一部の検索語に
+    だけ一致する pack も返す。並びは決定的で、一致した検索語の数が多い
+    pack が先に来て、同数では `index.json` の出現順を保つ（全語一致は
+    常に先行する）。スコア付けではなく一致数の数え上げであり、
+    確率的な並べ替えはしない。
   - 正規化後に空文字列になる検索語は使い方のエラーとする。
 - 出力: 候補 pack の ID、タイトル、キーワード、所属 index を、
-  `index.json` における出現順のまま返す。スコア付けや並べ替えはしない。
+  `index.json` における出現順のまま返す。スコア付けや並べ替えはしない
+  （`--partial` 時は上記の一致数による決定的な並びになる）。
   `--json` 対応（`{"packs": [...]}` の形で、要素は `index.json` のエントリそのもの）。
 - 終了コード: 候補があれば `0`、候補が0件なら `1`、
   `index.json` が無い・読めない場合と引数エラーは `2`。
