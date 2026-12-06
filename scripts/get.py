@@ -3,7 +3,7 @@
 
 Usage:
     python3 scripts/get.py <receptacle-dir> <pack-id> [--related]
-                           [--max-classification <level>]
+                           [--max-classification <level>] [--asset-path]
 
 Exit codes: 0 = found, 1 = pack not found or denied by classification, 2 = usage error.
 Standard library only.
@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from frontmatter import (
     CLASSIFICATION_RANK,
     CLASSIFICATIONS,
+    EXTERNAL_URI_PREFIXES,
     FrontmatterError,
     as_list,
     is_valid_id,
@@ -46,6 +47,7 @@ def _read_pack_checked(root_resolved, pack_id, max_rank=None):
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     include_related = False
+    asset_path_only = False
     max_cls = None
     positional = []
     i = 0
@@ -53,6 +55,9 @@ def main(argv=None):
         arg = args[i]
         if arg == "--related":
             include_related = True
+            i += 1
+        elif arg == "--asset-path":
+            asset_path_only = True
             i += 1
         elif arg == "--max-classification":
             if i + 1 >= len(args):
@@ -77,7 +82,7 @@ def main(argv=None):
     if len(positional) != 2:
         print(
             "usage: get.py <receptacle-dir> <pack-id> [--related] "
-            "[--max-classification <level>]",
+            "[--max-classification <level>] [--asset-path]",
             file=sys.stderr,
         )
         return 2
@@ -96,6 +101,22 @@ def main(argv=None):
         return 1
 
     fm, text = loaded
+    if asset_path_only:
+        asset = fm.get("asset")
+        if not asset:
+            print(f"error: pack '{pack_id}' has no 'asset' field", file=sys.stderr)
+            return 1
+        if any(asset.startswith(pfx) for pfx in EXTERNAL_URI_PREFIXES):
+            print(asset)
+            return 0
+        assets_root = (root_resolved / "assets").resolve()
+        resolved = (root_resolved / asset).resolve()
+        if not resolved.is_relative_to(assets_root) or not resolved.is_file():
+            print(f"error: invalid or missing asset '{asset}'", file=sys.stderr)
+            return 1
+        print(resolved)
+        return 0
+
     chunks = [(pack_id, text)]
     if include_related:
         seen = {pack_id}

@@ -6,6 +6,7 @@ Usage: python3 scripts/validate.py <receptacle-dir> [--enterprise] [--json]
 Exit 0 on pass (warnings allowed), exit 1 on failures, exit 2 on usage error.
 Standard library only.
 """
+import hashlib
 import json
 import os
 import re
@@ -16,6 +17,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from frontmatter import (
     CLASSIFICATIONS,
+    EXTERNAL_URI_PREFIXES,
+    MODALITIES,
+    SHA256_RE,
     FrontmatterError,
     as_list,
     is_valid_date,
@@ -30,6 +34,15 @@ REQUIRED_ALLOW_EMPTY = ("related",)
 SIZE_MIN, SIZE_MAX = 500, 16000
 MAX_HOPS = 3
 MAX_INDEX_ENTRIES = 60
+ASSET_WARN_BYTES = 10 * 1024 * 1024  # 10 MiB
+
+
+def _sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def md_links(text):
@@ -95,6 +108,46 @@ def validate_receptacle(root, enterprise=False):
         updated = fm.get("updated")
         if updated and not is_valid_date(updated):
             failures.append(f"{path.name}: invalid updated date '{updated}' (expected YYYY-MM-DD)")
+
+        modality = fm.get("modality")
+        if modality and modality not in MODALITIES:
+            failures.append(
+                f"{path.name}: invalid modality '{modality}' "
+                f"(allowed: {', '.join(MODALITIES)})"
+            )
+
+        asset = fm.get("asset")
+        asset_sha = fm.get("asset_sha256")
+        if asset_sha and not SHA256_RE.match(str(asset_sha)):
+            failures.append(f"{path.name}: invalid asset_sha256 '{asset_sha}' (expected 64 lowercase hex chars)")
+
+        if modality and modality != "text" and not asset:
+            failures.append(f"{path.name}: non-text modality '{modality}' requires 'asset' field")
+
+        if asset:
+            if not any(asset.startswith(pfx) for pfx in EXTERNAL_URI_PREFIXES):
+                assets_root = (root_resolved / "assets").resolve()
+                asset_path = (root_resolved / asset).resolve()
+                if not asset_path.is_relative_to(assets_root):
+                    failures.append(
+                        f"{path.name}: asset '{asset}' must reside inside assets/ directory"
+                    )
+                elif not asset_path.is_file():
+                    failures.append(f"{path.name}: asset file missing '{asset}'")
+                else:
+                    if asset_sha and SHA256_RE.match(str(asset_sha)):
+                        actual_sha = _sha256_file(asset_path)
+                        if actual_sha != asset_sha:
+                            failures.append(
+                                f"{path.name}: asset_sha256 mismatch for '{asset}' "
+                                f"(expected {asset_sha}, got {actual_sha})"
+                            )
+                    asset_size = asset_path.stat().st_size
+                    if asset_size > ASSET_WARN_BYTES:
+                        warnings.append(
+                            f"{pid or path.name}: asset '{asset}' is {asset_size} bytes "
+                            f"(>{ASSET_WARN_BYTES}; consider Git LFS or external URI)"
+                        )
 
         record = {"id": pid, "fm": fm, "body": body, "file": f"packs/{path.name}", "name": path.name}
         pack_records.append(record)
