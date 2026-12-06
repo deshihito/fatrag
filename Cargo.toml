@@ -1,0 +1,26 @@
+[package]
+name = "fatrag"
+version = "0.2.0"
+edition = "2021"
+description = "Deterministic, embedding-free, Git-native RAG receptacle engine (single-binary Rust CLI)"
+license = "MIT"
+
+[lib]
+name = "fatrag"
+path = "src/lib.rs"
+
+[[bin]]
+name = "fatrag"
+path = "src/main.rs"
+
+[dependencies]
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+unicode-normalization = "0.1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

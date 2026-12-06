@@ -29,10 +29,7 @@ fatrag の構築と読みを、シェルから実行するための CLI の仕�
   正規表現程度であり、採用するクレートはその範囲に限定する。
 - 依存バージョンは `Cargo.lock` で固定する。
 - CLI フレームワークは使わず、引数解釈は標準の範囲で書く。
-- `scripts/`（Python、標準ライブラリのみ）は **仕様の参照実装** として併置する。
-  Rust CLI と参照実装は同じ入力に対して同じ出力を返すこと
-  （`index` の生成物と `validate` の合否・内訳）を、テストで担保する。
-  片方だけにしか無い動作を作らない。
+- 実装は `src/` の純 Rust クレート（単一バイナリ `fatrag`）とし、結合テスト（`tests/integration_test.rs`）で仕様との整合を担保する。
 
 ## 共通規則
 
@@ -82,7 +79,7 @@ fatrag の構築と読みを、シェルから実行するための CLI の仕�
 
 - 入力: 受け皿ディレクトリ。
 - 動作: pack の frontmatter から `index.json` と `INDEX.md`、および下位 index を
-  機械生成する（`BUILD.md` Step 4 に対応。参照実装は `scripts/build_index.py`）。
+  機械生成する（`BUILD.md` Step 4 に対応）。
 - 出力: index した pack 数と下位 index 数。
 - 終了コード: 成功 `0`。frontmatter の解析に失敗した pack がある場合は `1`
   （該当ファイル名を標準エラーに出す）。
@@ -90,8 +87,7 @@ fatrag の構築と読みを、シェルから実行するための CLI の仕�
 ### `fatrag validate <dir> [--enterprise]`
 
 - 入力: 受け皿ディレクトリ。`--enterprise` で社内運用ゲートを追加する。
-- 動作: `SPEC.md` の検証条件を全て検査する（`BUILD.md` Step 5 に対応。
-  参照実装は `scripts/validate.py`）。`--enterprise` 時は `enterprise.md` の
+- 動作: `SPEC.md` の検証条件を全て検査する（`BUILD.md` Step 5 に対応）。`--enterprise` 時は `enterprise.md` の
   追加ゲート（機密スキャン、`classification` 必須化）も検査する。
 - 出力: pack 数、ソース数、警告一覧、失敗一覧。`--json` 対応。
 - 終了コード: 全ゲート通過（警告のみ含む）で `0`、不合格が1件でもあれば `1`。
@@ -100,7 +96,7 @@ fatrag の構築と読みを、シェルから実行するための CLI の仕�
 
 - 入力: 受け皿ディレクトリ。
 - 動作: 受け皿全体を機密パターン（APIキー・トークンらしい文字列、
-  パスワードに相当する列、個人情報パターン）で走査する（`enterprise.md`、参照実装は `scripts/scan.py`）。
+  パスワードに相当する列、個人情報パターン）で走査する（`enterprise.md`）。
   `validate --enterprise` の内部でも同じ走査を行う。
 - 出力: 検出箇所（ファイル、行、パターンの種類）。値はマスクして表示する。
   `--json` 対応。
@@ -110,7 +106,7 @@ fatrag の構築と読みを、シェルから実行するための CLI の仕�
 
 - 入力: 旧・新 2つの `MANIFEST.json` のパス。
 - 動作: ソース ID と `sha256` を比較し、追加・変更・削除されたソースの一覧を出す
-  （`BUILD.md` の再取り込み手順に対応。参照実装は `scripts/diff_manifest.py`）。
+  （`BUILD.md` の再取り込み手順に対応）。
 - 出力: 区分ごとのソース ID 一覧。`--json` 対応。
 - 終了コード: 差分が無ければ `0`、差分があれば `0`（差分はエラーではない）。
   入力が manifest として読めない場合は `2`。
@@ -133,7 +129,7 @@ fatrag の構築と読みを、シェルから実行するための CLI の仕�
   - `--modality <type>`: 指定したメディア種別（`text` / `image` / `pdf` / `audio` / `video` / `table`）の pack のみに絞り込む（省略された pack は `text` 扱い）。
   - `--`: 以降をすべて検索キーワードとして扱う（`-` で始まる語を検索する場合）。
 - 動作: `index.json` の `title` / `keywords` に対する決定的なキーワード一致で
-  候補 pack を返す（`READ.md` 手順1〜2の探索に対応。参照実装は `scripts/search.py`）。
+  候補 pack を返す（`READ.md` 手順1〜2の探索に対応）。
   embedding は使わない。
   下位 index に属する pack は、その所属も併せて返す。
 - 一致の定義（実装はこれ以外をしてはならない）:
@@ -156,7 +152,7 @@ fatrag の構築と読みを、シェルから実行するための CLI の仕�
 
 - 入力: pack の安定 ID。`--max-classification` を指定すると権限を超える pack の取得を拒否する。`--asset-path` を付けると本文の代わりに `asset` の解決済みローカルパス（または外部 URI）だけを出力する。
 - 動作: 指定 pack の本文（frontmatter を含む）を標準出力に出す
-  （`READ.md` 手順2に対応。参照実装は `scripts/get.py`）。`--related` を付けると、frontmatter の
+  （`READ.md` 手順2に対応）。`--related` を付けると、frontmatter の
   `related` 先の pack も続けて出す（手順3の先読み）。
 - 出力: pack 本文。`--related` 時は pack ごとに区切って出す。
 - 終了コード: 成功 `0`。ID が存在しない・権限超過の場合は `1`。
