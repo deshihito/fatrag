@@ -10,7 +10,7 @@
 [![Scale: Up to 216k packs](https://img.shields.io/badge/Scale-up%20to%20216%2C000%20packs-6366F1.svg)](SPEC.md)
 [![Multimodal](https://img.shields.io/badge/Multimodal-text%20%7C%20image%20%7C%20pdf%20%7C%20audio%20%7C%20video%20%7C%20table-0EA5E9.svg)](profiles/multimodal.md)
 
-Git リポジトリ形式の RAG 知識ベース（受け皿）の構築仕様と、Rust 製の参照実装（単一バイナリ CLI）。embedding モデルは使わない。
+Git リポジトリ形式の RAG 知識ベース（受け皿）の構築仕様と、Rust 製の参照実装（単一バイナリ CLI）。
 
 対象は DB スキーマ、社内規程、コードベース、Wiki、非テキスト資産（画像・PDF・音声・動画・表データ）。成果物は Git リポジトリそのもので、サーバやベクトル DB は立てない。読む側の AI はリポジトリを渡され、`READ.md` の手順で参照する。CLI からも同じ手順を実行できる。MCP サーバにもランタイムにも依存しない。
 
