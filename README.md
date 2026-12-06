@@ -1,7 +1,7 @@
 # fatrag
 
-社内DB・文書・コードなど、あらゆる知識を LLM が読める形にするための、
-Git リポジトリ形式の知識ベース（受け皿）と、その構築仕様。
+社内DB・文書・コードなど、あらゆる知識を **embedding モデルなしで** LLM に装着して読める形にするための、
+Git リポジトリ形式の大規模 RAG 知識ベース（受け皿）と、その構築仕様。
 
 エンジンではない。サーバもベクトル DB も立てない。成果物は Git リポジトリそのもので、
 読む側の AI はリポジトリを渡されるだけで使い始める。ローカルでは Rust 製 CLI（`CLI.md`）が
@@ -63,15 +63,20 @@ Git リポジトリ形式の知識ベース（受け皿）と、その構築仕�
   - `wiki-kb.md` — Wiki・ナレッジベース・チケット向け
 - `enterprise.md` — 社内運用の拡張仕様（private 既定、機密ゲート、監査）
 - `scripts/` — 仕様の参照実装（Python、標準ライブラリのみ）
-  - `build_index.py` — pack の frontmatter から `index.json` と `INDEX.md` を機械生成する
-  - `validate.py` — 受け皿の決定的検証（リンク切れ、孤児、manifest 欠落、到達可能性）
-  - `search.py` — `index.json` への決定的キーワード検索（NFKC＋casefold 正規化、部分一致、複数語は AND）
+  - `frontmatter.py` — frontmatter パーサ・共通バリデータ
+  - `build_index.py` — pack の frontmatter から `index.json`、`INDEX.md`、最大3階層の下位 `index/**/*.md` を機械生成する
+  - `validate.py` — 受け皿の決定的検証（リンク切れ、孤児、manifest 欠落、到達可能性、`--enterprise` 機密ゲート、`--json`）
+  - `scan.py` — 機密・個人情報パターンの決定的スキャン（値マスク表示、`--json`）
+  - `diff_manifest.py` — 新旧 `MANIFEST.json` の `sha256` 差分判定（`--json`）
+  - `search.py` — `index.json` への決定的キーワード検索（NFKC＋casefold 正規化、部分一致、AND、`--parent`、`--max-classification`、`--json`）
+  - `get.py` — pack と `related` 先の読み出し（`--related`、`--max-classification`）
+- `tests/` — 参照実装の単体・結合テスト（`python3 -m unittest discover -s tests`）
 
 ## 実例について
 
 完成実例は現在整備中である。ダミーの社内DBを題材にした実例（db-mini）を
-次フェーズで追加する予定で、それまでは `examples/` は空である。
-形式の確認には `SPEC.md` の例と `scripts/` の参照実装を使うこと。
+次フェーズで追加する予定であり、現時点では `examples/` ディレクトリは未配置である。
+形式の確認には `SPEC.md` の例と `scripts/` の参照実装、`tests/` を使うこと。
 
 ## ライセンス
 

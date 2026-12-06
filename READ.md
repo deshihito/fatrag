@@ -9,3 +9,4 @@
 4. 用語が曖昧な時だけ `semantics.md` を見る。
 
 - `classification` が自分の権限を超える pack は開かない。
+- `updated` がある pack の実数値を使う時は、その時点の情報として添える。

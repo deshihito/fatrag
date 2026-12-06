@@ -100,7 +100,7 @@ fatrag の構築と読みを、シェルから実行するための CLI の仕�
 
 - 入力: 受け皿ディレクトリ。
 - 動作: 受け皿全体を機密パターン（APIキー・トークンらしい文字列、
-  パスワードに相当する列、個人情報パターン）で走査する（`enterprise.md`）。
+  パスワードに相当する列、個人情報パターン）で走査する（`enterprise.md`、参照実装は `scripts/scan.py`）。
   `validate --enterprise` の内部でも同じ走査を行う。
 - 出力: 検出箇所（ファイル、行、パターンの種類）。値はマスクして表示する。
   `--json` 対応。
@@ -110,7 +110,7 @@ fatrag の構築と読みを、シェルから実行するための CLI の仕�
 
 - 入力: 旧・新 2つの `MANIFEST.json` のパス。
 - 動作: ソース ID と `sha256` を比較し、追加・変更・削除されたソースの一覧を出す
-  （`BUILD.md` の再取り込み手順に対応）。
+  （`BUILD.md` の再取り込み手順に対応。参照実装は `scripts/diff_manifest.py`）。
 - 出力: 区分ごとのソース ID 一覧。`--json` 対応。
 - 終了コード: 差分が無ければ `0`、差分があれば `0`（差分はエラーではない）。
   入力が manifest として読めない場合は `2`。
@@ -125,11 +125,14 @@ fatrag の構築と読みを、シェルから実行するための CLI の仕�
 - 動作: `INDEX.md` の内容を標準出力に出す（`READ.md` 手順1に対応）。
 - 終了コード: 成功 `0`。`INDEX.md` が無ければ `2`。
 
-### `fatrag search <dir> <keyword...>`
+### `fatrag search <dir> [--json] [--parent <prefix>] [--max-classification <level>] [--] <keyword...>`
 
 - 入力: 1つ以上のキーワード。
+  - `--parent <prefix>`: 指定したドメインまたはサブドメイン配下の pack のみに絞り込む（`<prefix>` 完全一致または `<prefix>/...`）。
+  - `--max-classification <level>`: 指定した機密区分（`public` / `internal` / `confidential`）以下の pack のみに絞り込む。
+  - `--`: 以降をすべて検索キーワードとして扱う（`-` で始まる語を検索する場合）。
 - 動作: `index.json` の `title` / `keywords` に対する決定的なキーワード一致で
-  候補 pack を返す（`READ.md` 手順2に対応。参照実装は `scripts/search.py`）。
+  候補 pack を返す（`READ.md` 手順1〜2の探索に対応。参照実装は `scripts/search.py`）。
   embedding は使わない。
   下位 index に属する pack は、その所属も併せて返す。
 - 一致の定義（実装はこれ以外をしてはならない）:
@@ -148,18 +151,18 @@ fatrag の構築と読みを、シェルから実行するための CLI の仕�
 - 終了コード: 候補があれば `0`、候補が0件なら `1`、
   `index.json` が無い・読めない場合と引数エラーは `2`。
 
-### `fatrag get <dir> <pack-id> [--related]`
+### `fatrag get <dir> <pack-id> [--related] [--max-classification <level>]`
 
-- 入力: pack の安定 ID。
+- 入力: pack の安定 ID。`--max-classification` を指定すると権限を超える pack の取得を拒否する。
 - 動作: 指定 pack の本文（frontmatter を含む）を標準出力に出す
-  （`READ.md` 手順3に対応）。`--related` を付けると、frontmatter の
-  `related` 先の pack も続けて出す（手順4の先読み）。
+  （`READ.md` 手順2に対応。参照実装は `scripts/get.py`）。`--related` を付けると、frontmatter の
+  `related` 先の pack も続けて出す（手順3の先読み）。
 - 出力: pack 本文。`--related` 時は pack ごとに区切って出す。
-- 終了コード: 成功 `0`。ID が存在しなければ `1`。
+- 終了コード: 成功 `0`。ID が存在しない・権限超過の場合は `1`。
 
 ### `fatrag semantics <dir>`
 
-- 動作: `semantics.md` の内容を標準出力に出す（`READ.md` 手順5に対応）。
+- 動作: `semantics.md` の内容を標準出力に出す（`READ.md` 手順4に対応）。
 - 終了コード: 成功 `0`。ファイルが無ければ `2`。
 
 ## やらないこと
