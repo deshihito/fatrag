@@ -1,5 +1,7 @@
 <img src="logo/fatrag-icon.svg" width="88" alt="fatrag">
 
+**English** | [日本語](README.ja.md)
+
 # fatrag
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -8,64 +10,64 @@
 [![Scale: Up to 216k packs](https://img.shields.io/badge/Scale-up%20to%20216%2C000%20packs-6366F1.svg)](SPEC.md)
 [![Multimodal](https://img.shields.io/badge/Multimodal-text%20%7C%20image%20%7C%20pdf%20%7C%20audio%20%7C%20video%20%7C%20table-0EA5E9.svg)](profiles/multimodal.md)
 
-Git リポジトリ形式の RAG 知識ベース（受け皿）の構築仕様と、Rust 製の参照実装（単一バイナリ CLI）。embedding モデルは使わない。
+Build specification for a Git-repository-format RAG knowledge base (a "receptacle"), plus a Rust reference implementation (single-binary CLI). No embedding model is used.
 
-対象は DB スキーマ、社内規程、コードベース、Wiki、非テキスト資産（画像・PDF・音声・動画・表データ）。成果物は Git リポジトリそのもので、サーバやベクトル DB は立てない。読む側の AI はリポジトリを渡され、`READ.md` の手順で参照する。CLI からも同じ手順を実行できる。MCP サーバにもランタイムにも依存しない。
+Targets: DB schemas, internal regulations, codebases, wikis, and non-text assets (images, PDFs, audio, video, tabular data). The deliverable is the Git repository itself; no server or vector DB is run. A reading AI is handed the repository and follows `READ.md` to consult it. The same procedure can be run from the CLI. There is no dependency on an MCP server or a runtime.
 
-## 3層モデル
+## Three-layer model
 
-| 層 | 実体 | 役割 |
+| Layer | Artifact | Role |
 |---|---|---|
-| 構築仕様 | `BUILD.md` + `profiles/*.md` | エージェントに渡すと受け皿を構築する |
-| 受け皿 | 構築された Git リポジトリ | `MANIFEST.json`、index、pack 群、`assets/`、semantics |
-| 読み手プロトコル | `READ.md` / CLI | 読む側の辿り方 |
+| Build specification | `BUILD.md` + `profiles/*.md` | Hand it to an agent and it builds a receptacle |
+| Receptacle | The built Git repository | `MANIFEST.json`, indexes, packs, `assets/`, semantics |
+| Reader protocol | `READ.md` / CLI | How the reading side traverses the receptacle |
 
-## 設計原則
+## Design principles
 
-1. **Indexer 分離**: index だけを常駐させ、pack 本文は必要なものだけ開く。
-2. **階層 index**: 最大3階層。全 pack へ3ホップ以内で到達する。
-3. **ページ整列 pack**: 1ファイル = 1取得単位。意味単位を割らず、500〜16,000 字の目安に収める。
-4. **先読み**: frontmatter の `related` には実在する関連 pack のみを書く。
-5. **原文ベタ貼り・無発明**: 要約や推測で本文を書き換えない。非テキストは抽出した事実のみを書く。
-6. **機械仕事は決定的処理**: index 生成、リンク切れ、孤児、manifest 網羅性、ハッシュ照合、機密スキャンはすべてスクリプト／CLI で行う。
+1. **Indexer separation**: only the index stays resident; pack bodies are opened on demand.
+2. **Hierarchical index**: at most 3 levels. Every pack is reachable within 3 hops.
+3. **Page-aligned packs**: one file = one retrieval unit. Semantic units are not split; packs target 500–16,000 characters.
+4. **Prefetch**: frontmatter `related` lists only related packs that actually exist.
+5. **Verbatim text, no invention**: body text is not rewritten by summary or guesswork. For non-text assets, only extracted facts are recorded.
+6. **Mechanical work is deterministic**: index generation, broken links, orphans, manifest coverage, hash checks, and secret scanning are all done by the CLI.
 
 ## Quick Start
 
-前提: Rust（Cargo）、Git。
+Requirements: Rust (Cargo), Git.
 
 ```bash
 cargo build --release
-cargo install --path .   # 任意
+cargo install --path .   # optional
 cargo test
 ```
 
-### 受け皿の構築
+### Building a receptacle
 
-プロファイル（`profiles/`）を選び、`BUILD.md` と一緒に対象コーパスをエージェントへ渡す。あわせて伝えるもの:
+Pick a profile (`profiles/`), and hand it to an agent together with `BUILD.md` and the target corpus. Also provide:
 
-- 対象コーパスの場所
-- 出力先リポジトリパス
-- 公開範囲（public / private、社内利用の既定は private）
+- The location of the target corpus
+- The output repository path
+- Visibility (public / private; the default for internal use is private)
 
-エージェントは `SPEC.md` に従って受け皿を生成し、`fatrag validate` が通過するまで直す。
+The agent generates a receptacle following `SPEC.md` and fixes it until `fatrag validate` passes.
 
 ### CLI
 
 ```bash
-fatrag index <dir>                 # index.json / INDEX.md / 下位 index の機械生成
+fatrag index <dir>                 # generate index.json / INDEX.md / sub-indexes
 fatrag validate <dir> --enterprise --json
-fatrag search <dir> --parent sales --max-classification internal --modality text 受注
+fatrag search <dir> --parent sales --max-classification internal --modality text orders
 fatrag get <dir> sales-orders-schema --related
 fatrag get <dir> er-diagram --asset-path
 fatrag ls <dir>
 fatrag semantics <dir>
-fatrag scan <dir>                  # 機密・PII スキャン（検出値はマスク表示）
+fatrag scan <dir>                  # secret / PII scan (detected values are masked)
 fatrag diff <old-manifest.json> <new-manifest.json>
 ```
 
-## マルチモーダル
+## Multimodal
 
-非テキスト資産は `assets/`（原本または外部 URI）+ `packs/<id>.md`（サイドカー pack）として同じ受け皿に入る。詳細は `profiles/multimodal.md`。
+Non-text assets go into the same receptacle as `assets/` (the original file or an external URI) plus `packs/<id>.md` (a sidecar pack). See `profiles/multimodal.md`.
 
 ```yaml
 ---
@@ -83,73 +85,73 @@ mime: image/png
 ---
 ```
 
-- サイドカー本文には、OCR 全文・図表ラベル・タイムスタンプ付き文字起こしなど、原本から抽出した事実のみを書く。
-- 読み手はまずサイドカーを読み、必要な時だけ `fatrag get --asset-path` で原本を開く（2段階ロード）。
-- `fatrag validate` が検査する: `assets/` 外へのパストラバーサル拒否、ファイル実在、SHA-256 照合、10 MiB 超過警告（Git LFS / 外部 URI 推奨）。
+- A sidecar body records only facts extracted from the original: full OCR text, diagram labels, timestamped transcripts, and similar.
+- The reader reads the sidecar first and opens the original via `fatrag get --asset-path` only when needed (two-stage loading).
+- `fatrag validate` checks: rejection of path traversal outside `assets/`, file existence, SHA-256 match, and a warning for files over 10 MiB (Git LFS or an external URI is recommended).
 
-## 規模
+## Scale
 
-| 指標 | 目安 |
+| Metric | Guideline |
 |---|---|
-| 1 pack | 500〜16,000 字（典型は数千字。範囲外は警告のみ） |
-| 上位 index | 4,000 トークン以内・60 エントリ以内 |
-| 実用圏 | 20,000〜30,000 pack |
-| 天井 | 60 分岐 × 3 階層 = 216,000 pack |
-| 動的層との境界 | リアルタイム集計・在庫残高・売上ランキング等は受け皿に入れず、決定的クエリ層（SQL / API）へ分ける（`BUILD.md`） |
+| One pack | 500–16,000 characters (typically a few thousand; out of range is a warning only) |
+| Top-level index | Within 4,000 tokens and 60 entries |
+| Practical range | 20,000–30,000 packs |
+| Ceiling | 60 branches × 3 levels = 216,000 packs |
+| Boundary with the dynamic layer | Real-time aggregation, inventory levels, sales rankings, and similar data do not go into a receptacle; they are split off to a deterministic query layer (SQL / API) (`BUILD.md`) |
 
-## ファイル
+## Files
 
-### 仕様
+### Specifications
 
-| ファイル | 役割 |
+| File | Role |
 |---|---|
-| `BUILD.md` | 構築仕様（Step 0〜7） |
-| `SPEC.md` | 形式仕様（レイアウト、frontmatter、`index.json`、マルチモーダル、検証条件） |
-| `READ.md` | 読み手プロトコル原版。構築時に受け皿のルートへ配置する |
-| `CLI.md` | CLI のコマンド・一致定義・終了コード |
-| `enterprise.md` | 社内運用の拡張仕様（private 既定、機密区分、機密ゲート、監査） |
+| `BUILD.md` | Build specification (Steps 0–7) |
+| `SPEC.md` | Format specification (layout, frontmatter, `index.json`, multimodal, validation rules) |
+| `READ.md` | The reader protocol master copy. Placed at the receptacle root at build time |
+| `CLI.md` | CLI commands, matching definitions, exit codes |
+| `enterprise.md` | Extension specification for internal use (private by default, classification, secret gate, audit) |
 
-### プロファイル（`profiles/`）
+### Profiles (`profiles/`)
 
-コア手順への差分のみを定義する。
+Each profile defines only its differences from the core procedure.
 
-| ファイル | 対象 |
+| File | Target |
 |---|---|
-| `docs-code.md` | 社内文書・仕様書・コード |
-| `database.md` | 関係DB スキーマ・コード表・業務マスタ |
-| `wiki-kb.md` | Wiki・ナレッジベース・チケット |
-| `multimodal.md` | 画像・PDF・音声・動画・表データ |
+| `docs-code.md` | Internal documents, specifications, code |
+| `database.md` | Relational DB schemas, code tables, business master data |
+| `wiki-kb.md` | Wikis, knowledge bases, tickets |
+| `multimodal.md` | Images, PDFs, audio, video, tabular data |
 
-### 実装（`src/`）とテスト
+### Implementation (`src/`) and tests
 
-| ファイル | 機能 |
+| File | Function |
 |---|---|
-| `frontmatter.rs` | frontmatter パーサ（BOM/CRLF、インライン／ブロック配列）・共通バリデータ |
-| `index.rs` | `index.json`、`INDEX.md`、下位 index の機械生成 |
-| `validate.rs` | 構造、リンク切れ、孤児、到達性、MANIFEST、asset SHA-256、`--enterprise` 検証 |
-| `search.rs` | 決定的キーワード検索（`--parent` / `--max-classification` / `--modality` / `--json`） |
-| `get.rs` | pack、`--related`、`--asset-path` の取得 |
-| `scan.rs` | 認証情報・秘密鍵・PII のスキャン（値マスク表示） |
-| `diff.rs` | `MANIFEST.json` の sha256 差分 |
-| `cli.rs` / `main.rs` | CLI エントリポイント |
-| `tests/integration_test.rs` | 結合・単体テスト（`cargo test`） |
+| `frontmatter.rs` | Frontmatter parser (BOM/CRLF, inline and block arrays) and shared validators |
+| `index.rs` | Generation of `index.json`, `INDEX.md`, and sub-indexes |
+| `validate.rs` | Structure, broken links, orphans, reachability, MANIFEST, asset SHA-256, `--enterprise` validation |
+| `search.rs` | Deterministic keyword search (`--parent` / `--max-classification` / `--modality` / `--json`) |
+| `get.rs` | Retrieval of packs, `--related`, and `--asset-path` |
+| `scan.rs` | Scanning for credentials, private keys, and PII (values masked) |
+| `diff.rs` | sha256 diff of `MANIFEST.json` files |
+| `cli.rs` / `main.rs` | CLI entry points |
+| `tests/integration_test.rs` | Integration and unit tests (`cargo test`) |
 
-ロゴは `logo/`（`fatrag-icon.svg`、`fatrag-logo.svg`、`fatrag-logo-dark.svg`）。
+The logo is in `logo/` (`fatrag-icon.svg`, `fatrag-logo.svg`, `fatrag-logo-dark.svg`).
 
 ## Enterprise
 
-社内・機密データを扱う場合は `enterprise.md` に従う。
+For internal or confidential data, follow `enterprise.md`.
 
-- 受け皿は既定で private。閲覧権限は Git ホスト側のリポジトリ権限で制御する。
-- `--enterprise` 検証では全 pack に `classification`（public / internal / confidential）の明示を必須化する。`search` / `get` では `--max-classification` で上限を絞れる。
-- `fatrag scan` が API キー・秘密鍵・トークン・個人情報パターンを push 前に検出し、値はマスクして報告する。
-- `parent`・`id`・`asset`・index リンクはすべて、ディレクトリ外への逸脱を拒否する。
+- Receptacles are private by default. Read access is controlled by the Git host's repository permissions.
+- `--enterprise` validation requires an explicit `classification` (public / internal / confidential) on every pack. `search` and `get` can cap it with `--max-classification`.
+- `fatrag scan` detects API keys, private keys, tokens, and personal-information patterns before push, and reports values masked.
+- `parent`, `id`, `asset`, and index links all reject traversal outside their directory.
 
 ## Roadmap
 
-- 完成実例 `examples/db-mini`（ダミー社内DB）の追加
-- `fatrag init` / `manifest` / `import` の実装と、GitHub Releases による配布
+- A completed example, `examples/db-mini` (a dummy internal DB)
+- Implementation of `fatrag init` / `manifest` / `import`, and distribution via GitHub Releases
 
-## ライセンス
+## License
 
-MIT（`LICENSE`）
+MIT (`LICENSE`)
