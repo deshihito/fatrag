@@ -9,8 +9,10 @@
   index.json       機械可読 index（機械生成）
   MANIFEST.json    ソース母集団とカバレッジ
   semantics.md     意味層（定義・スキーマ・分類軸）
-  index/           下位 index（階層化した場合のみ）
+  index/           下位 index（階層化した場合のみ。最大2段: <domain>.md と <domain>/<sub>.md）
     <domain>.md
+    <domain>/
+      <sub>.md
   packs/
     <pack-id>.md
 ```
@@ -38,7 +40,8 @@ updated: 2026-12-04
 
 必須フィールド: `id`, `title`, `keywords`, `related`, `source`
 任意フィールド:
-- `parent`（下位 index に属する場合、その index の ID）
+- `parent`（下位 index に属する場合の階層パス。`<domain>` または `<domain>/<sub>` の最大2段。各セグメントは英小文字・数字・ハイフン）
+- `summary`（index 掲載用の 1 行説明）
 - `classification`（機密区分。`public` / `internal` / `confidential` の3値。省略時は `public` として扱う）
 - `updated`（ソース側の最終更新日。`YYYY-MM-DD` 形式。実数値のスナップショットを含む pack では必須）
 
@@ -51,9 +54,10 @@ updated: 2026-12-04
 - ファイル名は `<id>.md`。
 - 本文サイズの目安は 500〜16,000 字（典型は数千字）。意味単位を割ってまで範囲に合わせない
   （範囲外は警告であり、検証の不合格理由にはしない）。
-- `related` は実在する関係だけ。双方向でなくてよいが、リンク先 ID は実在すること。
+- `related` は実在する関係だけ。双方向でなくてよいが、リンク先 ID は実在すること。関連先が無い場合は空配列 `[]` を明示する。
 - `source` は `MANIFEST.json` のソース ID を指す。
 - `classification` の値は上記3値以外を使わない。
+- frontmatter の配列フィールドはインライン配列（`[a, "b, c"]`）と YAML ブロック配列（`- a`）の両方を受け付ける。
 
 ## index の形式
 
@@ -63,14 +67,18 @@ updated: 2026-12-04
 {
   "packs": [
     {"id": "sales-orders-schema", "file": "packs/sales-orders-schema.md", "title": "...",
-     "parent": "sales", "keywords": ["..."], "related": ["..."]}
+     "parent": "sales/orders", "keywords": ["..."], "related": ["..."],
+     "summary": "...", "classification": "internal", "updated": "2026-12-04"}
   ]
 }
 ```
+（`summary` / `classification` / `updated` は pack に定義がある場合のみ出力する。これにより、読み手や CLI は pack 本文を開かずに概要・機密区分・鮮度を判定できる。）
 
-`INDEX.md` は同じ情報の人間（AI）可読版。上位 index の掲載方針:
-- まず `parent` を持たないエントリと下位 index へのリンクを載せる。
-- 1 エントリは「タイトル + キーワード + 1 行説明」に留め、本文を転記しない。
+`INDEX.md` および `index/**/*.md` は同じ情報の人間（AI）可読版。階層と掲載方針:
+- 第1階層（`INDEX.md`）: `parent` を持たないエントリと、第2階層（`index/<domain>.md`）へのリンクを載せる。
+- 第2階層（`index/<domain>.md`）: `parent: <domain>` のエントリと、第3階層（`index/<domain>/<sub>.md`）へのリンクを載せる。
+- 第3階層（`index/<domain>/<sub>.md`）: `parent: <domain>/<sub>` のエントリを載せる。
+- 1 エントリは「タイトル + キーワード + 1 行説明（`summary`）」に留め、本文を転記しない。
 
 到達可能性: どの pack も、上位 index から index リンクと `related` を辿って
 3 ホップ以内に到達できなければならない。
@@ -109,16 +117,19 @@ updated: 2026-12-04
 ## 検証条件（scripts/validate.py）
 
 不合格（exit 1）:
-- frontmatter 必須フィールドの欠落、ID の重複
-- manifest のソース（missing を除く）がどの pack からも覆われていない
+- frontmatter の解析エラー、必須フィールドの欠落、ID の重複・文字種違反・ファイル名不一致
+- `parent` / `classification` / `updated` の形式違反
+- manifest のソース（`missing` および `excluded` を除く）がどの pack からも覆われていない
+- `excluded` ソースに `covered_by` が付いている、または pack から参照されている
 - pack の `source` と manifest の `covered_by` の不整合
-- `related` / index エントリのリンク切れ
+- `related` / index エントリ / `INDEX.md` および下位 index 内リンクのリンク切れ・受け皿外へのパス逸脱
 - index から到達できない pack（孤児）
 - 上位 index から 4 ホップ以上かかる pack
 
 警告（exit 0）:
 - pack 本文がサイズ目安の範囲外
-- missing ソースの存在
+- index ファイルのエントリ数が目安（60件）を超過
+- `missing` ソースの存在
 
 社内運用（`--enterprise`）での追加ゲートは `enterprise.md` に定義する。
 このファイルの検証条件自体は緩和しない。

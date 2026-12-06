@@ -29,7 +29,7 @@
   （`public` / `internal` / `confidential`）を **必須** に格上げする。
   欠落した pack がある受け皿は検証不合格とする。
 - 読み手は自分のアクセス権を超える区分の pack を開かない（`READ.md` の
-  「権限と鮮度」に従う）。
+  権限規則に従う。CLI では `--max-classification` で機械的に制限できる）。
 
 ## 監査
 
