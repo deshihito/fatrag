@@ -15,6 +15,8 @@
       <sub>.md
   packs/
     <pack-id>.md
+  assets/          非テキスト原本（画像・PDF・音声・動画・表等。マルチモーダル利用時のみ）
+    <asset-id>.<ext>
 ```
 
 ## pack の形式
@@ -44,6 +46,15 @@ updated: 2026-12-04
 - `summary`（index 掲載用の 1 行説明）
 - `classification`（機密区分。`public` / `internal` / `confidential` の3値。省略時は `public` として扱う）
 - `updated`（ソース側の最終更新日。`YYYY-MM-DD` 形式。実数値のスナップショットを含む pack では必須）
+- `modality`（メディア種別。`text` / `image` / `pdf` / `audio` / `video` / `table` の6値。省略時は `text` として扱う）
+- `asset`（非テキスト原本の場所。`assets/<path>` の相対パス、または `https://` / `s3://` / `gs://` 等の外部 URI。`modality` が `text` 以外の pack では必須）
+- `asset_sha256`（`asset` 原本の SHA-256。64桁小文字16進数。ローカル `assets/` の場合は `validate.py` が実体ハッシュと照合する）
+- `mime`（原本の MIME タイプ。例: `image/png`, `application/pdf`, `audio/mpeg`）
+- `pages` / `duration` / `dimensions`（PDF ページ範囲・音声/動画の再生長や区間・画像解像度などの補助メタデータ）
+
+**マルチモーダル（サイドカー pack）規則**:
+- 非テキスト原本は `assets/`（または Git LFS / 外部 URI）に置き、`packs/<id>.md` 本文にはバイナリを埋め込まない。
+- サイドカー pack 本文には、原本から抽出した事実だけを書く（無発明原則: 画像/PDF は OCR 全文・図表テキスト・構造化キャプション、音声/動画は `[mm:ss]` タイムスタンプ付き文字起こし、表データはスキーマと代表行）。推測で補わない。
 
 **後方互換**: 任意フィールドは追加フィールドであり、必須5フィールドの意味と検証条件は
 従来と変わらない。任意フィールドを省略した既存の受け皿は、そのまま検証を通る。
@@ -68,11 +79,12 @@ updated: 2026-12-04
   "packs": [
     {"id": "sales-orders-schema", "file": "packs/sales-orders-schema.md", "title": "...",
      "parent": "sales/orders", "keywords": ["..."], "related": ["..."],
-     "summary": "...", "classification": "internal", "updated": "2026-12-04"}
+     "summary": "...", "classification": "internal", "updated": "2026-12-04",
+     "modality": "image", "asset": "assets/er-diagram.png", "mime": "image/png"}
   ]
 }
 ```
-（`summary` / `classification` / `updated` は pack に定義がある場合のみ出力する。これにより、読み手や CLI は pack 本文を開かずに概要・機密区分・鮮度を判定できる。）
+（`summary` / `classification` / `updated` / `modality` / `asset` / `mime` は pack に定義がある場合のみ出力する。これにより、読み手や CLI は pack 本文や原本を開かずに概要・機密区分・鮮度・モダリティを判定できる。）
 
 `INDEX.md` および `index/**/*.md` は同じ情報の人間（AI）可読版。階層と掲載方針:
 - 第1階層（`INDEX.md`）: `parent` を持たないエントリと、第2階層（`index/<domain>.md`）へのリンクを載せる。
@@ -118,7 +130,8 @@ updated: 2026-12-04
 
 不合格（exit 1）:
 - frontmatter の解析エラー、必須フィールドの欠落、ID の重複・文字種違反・ファイル名不一致
-- `parent` / `classification` / `updated` の形式違反
+- `parent` / `classification` / `updated` / `modality` / `asset_sha256` の形式違反
+- `modality` が `text` 以外の pack で `asset` が欠落、またはローカル `asset` が `assets/` 外へ逸脱・不在・`asset_sha256` 不一致
 - manifest のソース（`missing` および `excluded` を除く）がどの pack からも覆われていない
 - `excluded` ソースに `covered_by` が付いている、または pack から参照されている
 - pack の `source` と manifest の `covered_by` の不整合
@@ -129,6 +142,7 @@ updated: 2026-12-04
 警告（exit 0）:
 - pack 本文がサイズ目安の範囲外
 - index ファイルのエントリ数が目安（60件）を超過
+- ローカル `asset` ファイルサイズが目安（10 MiB）を超過（Git LFS または外部 URI の利用を推奨）
 - `missing` ソースの存在
 
 社内運用（`--enterprise`）での追加ゲートは `enterprise.md` に定義する。

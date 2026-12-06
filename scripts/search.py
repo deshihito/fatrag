@@ -3,7 +3,8 @@
 
 Usage:
     python3 scripts/search.py <receptacle-dir> [--json] [--parent <prefix>]
-                              [--max-classification <level>] [--] <keyword...>
+                              [--max-classification <level>] [--modality <type>]
+                              [--] <keyword...>
 
 Matching (CLI.md is the authority):
 - Normalize the query terms, each pack's title, and each keyword element
@@ -24,7 +25,7 @@ import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from frontmatter import CLASSIFICATION_RANK, CLASSIFICATIONS
+from frontmatter import CLASSIFICATION_RANK, CLASSIFICATIONS, MODALITIES
 
 
 def normalize(text):
@@ -56,10 +57,16 @@ def _allowed_classification(pack, max_rank):
     return rank <= max_rank
 
 
+def _matches_modality(pack, modality):
+    pack_mod = pack.get("modality") or "text"
+    return pack_mod == modality
+
+
 def _parse_args(argv):
     as_json = False
     parent_prefix = None
     max_cls = None
+    modality = None
     positional = []
     i = 0
     end_of_opts = False
@@ -93,17 +100,27 @@ def _parse_args(argv):
                 )
             i += 2
             continue
+        if arg == "--modality":
+            if i + 1 >= len(argv):
+                raise ValueError("--modality requires a value")
+            modality = argv[i + 1]
+            if modality not in MODALITIES:
+                raise ValueError(
+                    f"invalid modality '{modality}' (allowed: {', '.join(MODALITIES)})"
+                )
+            i += 2
+            continue
         if arg.startswith("-"):
             raise ValueError(f"unknown option '{arg}'")
         positional.append(arg)
         i += 1
-    return positional, as_json, parent_prefix, max_cls
+    return positional, as_json, parent_prefix, max_cls, modality
 
 
 def main(argv=None):
     raw_args = list(sys.argv[1:] if argv is None else argv)
     try:
-        positional, as_json, parent_prefix, max_cls = _parse_args(raw_args)
+        positional, as_json, parent_prefix, max_cls, modality = _parse_args(raw_args)
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -111,7 +128,7 @@ def main(argv=None):
     if len(positional) < 2:
         print(
             "usage: search.py <receptacle-dir> [--json] [--parent <prefix>] "
-            "[--max-classification <level>] [--] <keyword...>",
+            "[--max-classification <level>] [--modality <type>] [--] <keyword...>",
             file=sys.stderr,
         )
         return 2
@@ -140,6 +157,8 @@ def main(argv=None):
                 continue
             if max_rank is not None and not _allowed_classification(p, max_rank):
                 continue
+            if modality is not None and not _matches_modality(p, modality):
+                continue
             if all(term_hits(t, p) for t in terms):
                 hits.append(p)
     except (OSError, ValueError, KeyError, TypeError) as e:
@@ -150,7 +169,9 @@ def main(argv=None):
         print(json.dumps({"packs": hits}, ensure_ascii=False, indent=2))
     else:
         for p in hits:
-            line = f"- {p['id']}: {p.get('title', '')}"
+            mod = p.get("modality")
+            mod_tag = f" [{mod}]" if mod and mod != "text" else ""
+            line = f"- {p['id']}: {p.get('title', '')}{mod_tag}"
             kw = ", ".join(p.get("keywords", []))
             if kw:
                 line += f" （keywords: {kw}）"

@@ -10,3 +10,4 @@
 
 - `classification` が自分の権限を超える pack は開かない。
 - `updated` がある pack の実数値を使う時は、その時点の情報として添える。
+- 非テキスト pack（`modality` が `text` 以外）はまず本文の抽出事実を読み、視覚・音声の確認が必要な時だけ `asset` を開く。

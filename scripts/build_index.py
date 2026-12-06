@@ -52,6 +52,12 @@ def load_packs(root):
             entry["classification"] = fm["classification"]
         if fm.get("updated"):
             entry["updated"] = fm["updated"]
+        if fm.get("modality"):
+            entry["modality"] = fm["modality"]
+        if fm.get("asset"):
+            entry["asset"] = fm["asset"]
+        if fm.get("mime"):
+            entry["mime"] = fm["mime"]
         packs.append(entry)
 
     packs.sort(key=lambda p: p["id"])
@@ -60,7 +66,9 @@ def load_packs(root):
 
 def entry_line(p, prefix=""):
     kw = ", ".join(p["keywords"])
-    line = f"- [{p['title']}]({prefix}{p['file']})"
+    mod = p.get("modality")
+    mod_tag = f" [{mod}]" if mod and mod != "text" else ""
+    line = f"- [{p['title']}]({prefix}{p['file']}){mod_tag}"
     if p.get("summary"):
         line += f" — {p['summary']}"
     if kw:

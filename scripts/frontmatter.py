@@ -20,8 +20,11 @@ import re
 
 ID_RE = re.compile(r"^[a-z0-9-]+$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 CLASSIFICATIONS = ("public", "internal", "confidential")
 CLASSIFICATION_RANK = {"public": 0, "internal": 1, "confidential": 2}
+MODALITIES = ("text", "image", "pdf", "audio", "video", "table")
+EXTERNAL_URI_PREFIXES = ("http://", "https://", "s3://", "gs://")
 MAX_PARENT_DEPTH = 2  # INDEX.md -> index/<a>.md -> index/<a>/<b>.md -> pack (3 hops)
 
 
