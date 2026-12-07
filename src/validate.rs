@@ -270,6 +270,25 @@ pub fn validate_receptacle(root: &Path, enterprise: bool) -> ValidateResult {
 
         let body_chars = body.chars().count();
         let label = pid.clone().unwrap_or_else(|| fname.clone());
+
+        // Keyword lint (warnings only, never failures): thin keyword lists
+        // and body terms not covered by title/keywords cap search recall,
+        // because search matches title/keywords only. Deterministic rules
+        // live in lint.rs; `fatrag suggest` prints the same candidates.
+        let kw_list = fm_get_list(&fm, "keywords");
+        if kw_list.len() < 3 {
+            warnings.push(format!(
+                "{label}: keyword lint: only {} keyword(s) (< 3); add more keywords (see `fatrag suggest`)",
+                kw_list.len()
+            ));
+        }
+        let title = fm_get_str(&fm, "title").unwrap_or("");
+        for cand in crate::lint::uncovered_candidates(&body, title, &kw_list) {
+            warnings.push(format!(
+                "{label}: keyword lint: term '{cand}' appears in body but is not covered by title/keywords"
+            ));
+        }
+
         let idx = pack_records.len();
         pack_records.push(PackRecord {
             id: pid.clone(),
@@ -315,9 +334,17 @@ pub fn validate_receptacle(root: &Path, enterprise: bool) -> ValidateResult {
             .and_then(|t| serde_json::from_str::<Value>(&t).map_err(|e| e.to_string()))
         {
             Ok(data) => {
-                if let Some(arr) = data.as_object().and_then(|o| o.get("sources")).and_then(|v| v.as_array()) {
+                if let Some(arr) = data
+                    .as_object()
+                    .and_then(|o| o.get("sources"))
+                    .and_then(|v| v.as_array())
+                {
                     for s in arr {
-                        let Some(sid) = s.as_object().and_then(|o| o.get("id")).and_then(|v| v.as_str()) else {
+                        let Some(sid) = s
+                            .as_object()
+                            .and_then(|o| o.get("id"))
+                            .and_then(|v| v.as_str())
+                        else {
                             failures.push("MANIFEST.json: source entry missing 'id'".to_string());
                             continue;
                         };
@@ -328,7 +355,10 @@ pub fn validate_receptacle(root: &Path, enterprise: bool) -> ValidateResult {
                         sources.insert(sid.to_string(), s.clone());
                     }
                 } else {
-                    failures.push("MANIFEST.json unreadable: MANIFEST.json must contain a 'sources' list".to_string());
+                    failures.push(
+                        "MANIFEST.json unreadable: MANIFEST.json must contain a 'sources' list"
+                            .to_string(),
+                    );
                 }
             }
             Err(e) => failures.push(format!("MANIFEST.json unreadable: {e}")),
@@ -344,13 +374,19 @@ pub fn validate_receptacle(root: &Path, enterprise: bool) -> ValidateResult {
         let covered: Vec<String> = obj
             .and_then(|o| o.get("covered_by"))
             .and_then(|v| v.as_array())
-            .map(|a| a.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                    .collect()
+            })
             .unwrap_or_default();
 
         if is_truthy(obj.and_then(|o| o.get("excluded"))) {
             excluded_count += 1;
             if !covered.is_empty() {
-                failures.push(format!("source {sid}: marked excluded but still has covered_by"));
+                failures.push(format!(
+                    "source {sid}: marked excluded but still has covered_by"
+                ));
             }
             continue;
         }
@@ -409,7 +445,11 @@ pub fn validate_receptacle(root: &Path, enterprise: bool) -> ValidateResult {
             .and_then(|t| serde_json::from_str::<Value>(&t).map_err(|e| e.to_string()))
         {
             Ok(idx) => {
-                if let Some(arr) = idx.as_object().and_then(|o| o.get("packs")).and_then(|v| v.as_array()) {
+                if let Some(arr) = idx
+                    .as_object()
+                    .and_then(|o| o.get("packs"))
+                    .and_then(|v| v.as_array())
+                {
                     for e in arr {
                         let eid = e.get("id").and_then(|v| v.as_str()).unwrap_or("");
                         let efile = e.get("file").and_then(|v| v.as_str()).unwrap_or("");
@@ -417,13 +457,19 @@ pub fn validate_receptacle(root: &Path, enterprise: bool) -> ValidateResult {
                             indexed_ids.insert(eid.to_string());
                         }
                         match resolve_in_dir(&root_resolved, Path::new(efile)) {
-                            None => failures.push(format!("index entry {eid}: file escapes receptacle '{efile}'")),
-                            Some(tp) if !tp.is_file() => failures.push(format!("index entry {eid}: file missing {efile}")),
+                            None => failures.push(format!(
+                                "index entry {eid}: file escapes receptacle '{efile}'"
+                            )),
+                            Some(tp) if !tp.is_file() => {
+                                failures.push(format!("index entry {eid}: file missing {efile}"))
+                            }
                             Some(_) => {}
                         }
                     }
                 } else {
-                    failures.push("index.json unreadable: index.json must contain a 'packs' list".to_string());
+                    failures.push(
+                        "index.json unreadable: index.json must contain a 'packs' list".to_string(),
+                    );
                 }
             }
             Err(e) => failures.push(format!("index.json unreadable: {e}")),
@@ -480,7 +526,8 @@ pub fn validate_receptacle(root: &Path, enterprise: bool) -> ValidateResult {
                                 .to_string_lossy()
                                 .replace('\\', "/");
                             if let Some(pid) = file_of_pack.get(&norm_rel) {
-                                let better = pack_dist.get(pid).map(|&old| d + 1 < old).unwrap_or(true);
+                                let better =
+                                    pack_dist.get(pid).map(|&old| d + 1 < old).unwrap_or(true);
                                 if better {
                                     pack_dist.insert(pid.clone(), d + 1);
                                     queue.push_back((false, pid.clone(), d + 1));
@@ -502,7 +549,8 @@ pub fn validate_receptacle(root: &Path, enterprise: bool) -> ValidateResult {
                 if let Some(&ridx) = packs.get(pid) {
                     for rel in fm_get_list(&pack_records[ridx].fm, "related") {
                         if packs.contains_key(&rel) {
-                            let better = pack_dist.get(&rel).map(|&old| d + 1 < old).unwrap_or(true);
+                            let better =
+                                pack_dist.get(&rel).map(|&old| d + 1 < old).unwrap_or(true);
                             if better {
                                 pack_dist.insert(rel.clone(), d + 1);
                                 queue.push_back((false, rel, d + 1));
