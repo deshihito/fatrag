@@ -1,0 +1,33 @@
+{
+  "sources": [
+    {
+      "covered_by": [
+        "sales-customers-schema",
+        "sales-orders-customers-relation"
+      ],
+      "fetched_at": "2026-12-07T13:15:29Z",
+      "id": "customers-sql",
+      "locator": "examples/db-mini/sources/customers.sql",
+      "sha256": "90bb5b5fa9ab3436f637c31d64470a7f1019ae9ef44154a8b7f54a4534414de9"
+    },
+    {
+      "covered_by": [
+        "master-codes"
+      ],
+      "fetched_at": "2026-12-07T13:15:29Z",
+      "id": "master-codes-csv",
+      "locator": "examples/db-mini/sources/master-codes.csv",
+      "sha256": "c15a47a9fd3259611cd6f07d752c909b4d0c8120dcbe22f99d0e1a48109e1957"
+    },
+    {
+      "covered_by": [
+        "sales-orders-customers-relation",
+        "sales-orders-schema"
+      ],
+      "fetched_at": "2026-12-07T13:15:29Z",
+      "id": "orders-sql",
+      "locator": "examples/db-mini/sources/orders.sql",
+      "sha256": "e06c867ea72a4e5b3d265f284a2767b398d8fb4f36061d77fdf0708506642c40"
+    }
+  ]
+}

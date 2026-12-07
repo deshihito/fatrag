@@ -1,0 +1,112 @@
+{
+  "packs": [
+    {
+      "id": "master-codes",
+      "file": "packs/master-codes.md",
+      "title": "コード表（受注ステータス・地域）",
+      "parent": "master",
+      "keywords": [
+        "コード表",
+        "マスタ",
+        "受注ステータス",
+        "地域",
+        "order_status_codes",
+        "region_codes",
+        "2026-11-15",
+        "2026",
+        "november",
+        "november 2026",
+        "15",
+        "11"
+      ],
+      "related": [
+        "sales-orders-schema",
+        "sales-customers-schema"
+      ],
+      "summary": "受注ステータスと地域のコード値対応表",
+      "classification": "internal",
+      "updated": "2026-11-15"
+    },
+    {
+      "id": "sales-customers-schema",
+      "file": "packs/sales-customers-schema.md",
+      "title": "顧客テーブルの定義",
+      "parent": "sales",
+      "keywords": [
+        "顧客",
+        "テーブル定義",
+        "スキーマ",
+        "customers",
+        "customer_id",
+        "rank_code",
+        "2026-12-01",
+        "2026",
+        "december",
+        "december 2026",
+        "1",
+        "12"
+      ],
+      "related": [
+        "sales-orders-schema",
+        "master-codes"
+      ],
+      "summary": "顧客テーブルの列定義",
+      "classification": "internal",
+      "updated": "2026-12-01"
+    },
+    {
+      "id": "sales-orders-customers-relation",
+      "file": "packs/sales-orders-customers-relation.md",
+      "title": "受注と顧客の関係",
+      "parent": "sales",
+      "keywords": [
+        "外部キー",
+        "テーブル関係",
+        "結合",
+        "orders",
+        "customers",
+        "customer_id",
+        "2026-12-01",
+        "2026",
+        "december",
+        "december 2026",
+        "1",
+        "12"
+      ],
+      "related": [
+        "sales-orders-schema",
+        "sales-customers-schema"
+      ],
+      "summary": "orders.customer_id から customers への外部キー関係（両テーブルの原文を併記）",
+      "classification": "internal",
+      "updated": "2026-12-01"
+    },
+    {
+      "id": "sales-orders-schema",
+      "file": "packs/sales-orders-schema.md",
+      "title": "受注テーブルの定義",
+      "parent": "sales",
+      "keywords": [
+        "受注",
+        "テーブル定義",
+        "スキーマ",
+        "orders",
+        "order_id",
+        "status_code",
+        "2026-12-01",
+        "2026",
+        "december",
+        "december 2026",
+        "1",
+        "12"
+      ],
+      "related": [
+        "sales-customers-schema",
+        "master-codes"
+      ],
+      "summary": "受注テーブルの列定義と外部キー",
+      "classification": "internal",
+      "updated": "2026-12-01"
+    }
+  ]
+}
