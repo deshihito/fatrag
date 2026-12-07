@@ -572,3 +572,307 @@ fn test_multimodal_valid_and_failures() {
     assert!(out.contains("must reside inside assets/"));
     assert!(out.contains("asset_sha256 mismatch"));
 }
+
+#[test]
+fn test_partial_search_and_date_keywords() {
+    let tmp = TempDir::new("partial-date");
+    // pack with an `updated` date: date tokens are derived at index time
+    write_pack(
+        &tmp.path,
+        "p-trip",
+        PackSpec {
+            title: Some("Trip notes"),
+            keywords: Some("[camping, tents]"),
+            updated: Some("2023-05-08"),
+            ..Default::default()
+        },
+    );
+    write_pack(
+        &tmp.path,
+        "p-cook",
+        PackSpec {
+            title: Some("Cooking notes"),
+            keywords: Some("[camping, recipes]"),
+            ..Default::default()
+        },
+    );
+    assert_eq!(run_cli(&["index", tmp.path.to_str().unwrap()]).status.code(), Some(0));
+
+    // date words hit p-trip via derived keywords (may / 2023 are not authored)
+    let r_date = run_cli(&[
+        "search", tmp.path.to_str().unwrap(), "--json", "may", "2023",
+    ]);
+    assert_eq!(r_date.status.code(), Some(0));
+    let data: Value = serde_json::from_str(&stdout_str(&r_date)).unwrap();
+    assert_eq!(data["packs"].as_array().unwrap().len(), 1);
+    assert_eq!(data["packs"][0]["id"], "p-trip");
+
+    // inflected query form matches authored base form
+    let r_infl = run_cli(&[
+        "search", tmp.path.to_str().unwrap(), "--json", "tent",
+    ]);
+    assert_eq!(r_infl.status.code(), Some(0));
+    let data: Value = serde_json::from_str(&stdout_str(&r_infl)).unwrap();
+    assert_eq!(data["packs"][0]["id"], "p-trip");
+
+    // strict AND: no pack has both "tents" and "recipes" -> exit 1, no hits
+    let r_and = run_cli(&[
+        "search", tmp.path.to_str().unwrap(), "--json", "tents", "recipes",
+    ]);
+    assert_eq!(r_and.status.code(), Some(1));
+
+    // --partial: both packs match one term; index order kept within the tier
+    let r_part = run_cli(&[
+        "search", tmp.path.to_str().unwrap(), "--json", "--partial", "tents", "recipes",
+    ]);
+    assert_eq!(r_part.status.code(), Some(0));
+    let data: Value = serde_json::from_str(&stdout_str(&r_part)).unwrap();
+    let ids: Vec<&str> = data["packs"].as_array().unwrap()
+        .iter().map(|p| p["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, vec!["p-cook", "p-trip"]);
+}
+
+#[test]
+fn test_init_manifest_import_and_suggest_flow() {
+    let tmp = TempDir::new("build-flow");
+    let rec = tmp.path.join("rec");
+
+    // init with profile
+    let r_init = run_cli(&["init", rec.to_str().unwrap(), "--profile", "database"]);
+    assert_eq!(r_init.status.code(), Some(0), "{}", stderr_str(&r_init));
+    assert!(rec.join("packs").is_dir());
+    assert!(rec.join("index").is_dir());
+    assert!(rec.join("MANIFEST.json").is_file());
+    assert!(rec.join("semantics.md").is_file());
+    assert!(fs::read_to_string(rec.join("READ.md")).unwrap().contains("読み手プロトコル"));
+    assert!(rec.join("profiles/database.md").is_file());
+    let manifest: Value =
+        serde_json::from_str(&fs::read_to_string(rec.join("MANIFEST.json")).unwrap()).unwrap();
+    assert_eq!(manifest["sources"], json!([]));
+
+    // init refuses to overwrite an existing receptacle; unknown profile is usage error
+    assert_eq!(run_cli(&["init", rec.to_str().unwrap()]).status.code(), Some(2));
+    let rec2 = tmp.path.join("rec2");
+    assert_eq!(
+        run_cli(&["init", rec2.to_str().unwrap(), "--profile", "nope"]).status.code(),
+        Some(2)
+    );
+
+    // manifest: deterministic enumeration, ids, sha256, fetched_at
+    let src = tmp.path.join("src");
+    fs::create_dir_all(src.join("sub")).unwrap();
+    fs::write(src.join("a.txt"), b"alpha\n").unwrap();
+    fs::write(src.join("sub/b.txt"), b"beta\n").unwrap();
+    let out_dir = tmp.path.join("mout");
+    let r_man = run_cli(&[
+        "manifest",
+        src.to_str().unwrap(),
+        "-o",
+        out_dir.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(r_man.status.code(), Some(0), "{}", stderr_str(&r_man));
+    let data: Value = serde_json::from_str(&stdout_str(&r_man)).unwrap();
+    assert_eq!(data["total"], 2);
+    assert_eq!(data["excluded"], json!([]));
+    let sources = data["manifest"]["sources"].as_array().unwrap();
+    assert_eq!(sources[0]["id"], "a-txt");
+    assert_eq!(sources[1]["id"], "sub-b-txt");
+    assert_eq!(sources[0]["covered_by"], json!([]));
+    let mut hasher = Sha256::new();
+    hasher.update(b"alpha\n");
+    let expect_sha: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(sources[0]["sha256"], expect_sha);
+    let fetched = sources[0]["fetched_at"].as_str().unwrap();
+    assert!(fetched.ends_with('Z') && fetched.len() == 20, "{fetched}");
+    assert!(out_dir.join("MANIFEST.json").is_file());
+    // missing source directory -> 2
+    assert_eq!(
+        run_cli(&[
+            "manifest",
+            tmp.path.join("no-such").to_str().unwrap(),
+            "-o",
+            out_dir.to_str().unwrap(),
+        ])
+        .status
+        .code(),
+        Some(2)
+    );
+
+    // import: verbatim body, definite id/source, placeholder title
+    let source_file = tmp.path.join("note.md");
+    let source_text = "# 見出し\n原文そのまま *verbatim* です。\n";
+    fs::write(&source_file, source_text).unwrap();
+    let r_imp = run_cli(&[
+        "import",
+        rec.to_str().unwrap(),
+        source_file.to_str().unwrap(),
+        "--id",
+        "pack-one",
+    ]);
+    assert_eq!(r_imp.status.code(), Some(0), "{}", stderr_str(&r_imp));
+    let pack_text = fs::read_to_string(rec.join("packs/pack-one.md")).unwrap();
+    assert!(pack_text.ends_with(source_text), "body must be verbatim");
+    let (fm, body) = parse_pack(&pack_text, true).unwrap();
+    assert_eq!(fm.get("id"), Some(&FmValue::Str("pack-one".into())));
+    assert_eq!(fm.get("source"), Some(&FmValue::List(vec!["note.md".into()])));
+    assert_eq!(fm.get("keywords"), Some(&FmValue::List(vec![])));
+    assert_eq!(fm.get("related"), Some(&FmValue::List(vec![])));
+    match fm.get("title") {
+        Some(FmValue::Str(t)) => assert!(t.starts_with("TODO:"), "{t}"),
+        other => panic!("unexpected title: {other:?}"),
+    }
+    assert_eq!(body, source_text);
+    // duplicate id -> 2; explicit title wins
+    assert_eq!(
+        run_cli(&[
+            "import",
+            rec.to_str().unwrap(),
+            source_file.to_str().unwrap(),
+            "--id",
+            "pack-one",
+        ])
+        .status
+        .code(),
+        Some(2)
+    );
+    let r_imp2 = run_cli(&[
+        "import",
+        rec.to_str().unwrap(),
+        source_file.to_str().unwrap(),
+        "--id",
+        "pack-two",
+        "--title",
+        "明示タイトル",
+    ]);
+    assert_eq!(r_imp2.status.code(), Some(0));
+    let (fm2, _) = parse_pack(&fs::read_to_string(rec.join("packs/pack-two.md")).unwrap(), true).unwrap();
+    assert_eq!(fm2.get("title"), Some(&FmValue::Str("明示タイトル".into())));
+}
+
+#[test]
+fn test_search_regression_fixture_recall_and_keyword_lint() {
+    let tmp = TempDir::new("regression");
+    // Fixed fixture: 5 packs, each uniquely identified by a keyword pair.
+    let fixture: [(&str, &str, &str); 5] = [
+        ("fx-orders", "受注テーブル定義", "[受注, テーブル, スキーマ]"),
+        ("fx-customers", "顧客マスタ定義", "[顧客, マスタ, 一覧]"),
+        ("fx-stock", "在庫倉庫定義", "[在庫, 倉庫, 棚卸]"),
+        ("fx-billing", "請求支払定義", "[請求, 支払, 締日]"),
+        ("fx-delivery", "配送送料定義", "[配送, 送料, 区域]"),
+    ];
+    let mut manifest_sources = Vec::new();
+    for (pid, title, kws) in &fixture {
+        write_pack(
+            &tmp.path,
+            pid,
+            PackSpec {
+                title: Some(title),
+                keywords: Some(kws),
+                classification: Some("internal"),
+                ..Default::default()
+            },
+        );
+        manifest_sources.push(json!({"id": format!("src-{pid}"), "locator": "x", "covered_by": [pid]}));
+    }
+    fs::write(
+        tmp.path.join("MANIFEST.json"),
+        json!({ "sources": manifest_sources }).to_string(),
+    )
+    .unwrap();
+    assert_eq!(run_cli(&["index", tmp.path.to_str().unwrap()]).status.code(), Some(0));
+
+    // Question table: (query terms, expected pack). recall@5 must be 1.0.
+    let questions: [(&[&str], &str); 5] = [
+        (&["受注", "テーブル"], "fx-orders"),
+        (&["顧客", "マスタ"], "fx-customers"),
+        (&["在庫", "倉庫"], "fx-stock"),
+        (&["請求", "支払"], "fx-billing"),
+        (&["配送", "送料"], "fx-delivery"),
+    ];
+    let mut hits_at5 = 0usize;
+    for (terms, expected) in &questions {
+        let mut args = vec!["search", tmp.path.to_str().unwrap(), "--json"];
+        args.extend_from_slice(terms);
+        let r = run_cli(&args);
+        assert_eq!(r.status.code(), Some(0), "{}", stderr_str(&r));
+        let data: Value = serde_json::from_str(&stdout_str(&r)).unwrap();
+        let ids: Vec<&str> = data["packs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .take(5)
+            .map(|p| p["id"].as_str().unwrap())
+            .collect();
+        if ids.contains(expected) {
+            hits_at5 += 1;
+        }
+    }
+    assert_eq!(hits_at5 as f64 / questions.len() as f64, 1.0);
+
+    // --partial returns both packs for a cross-pack question; strict AND none.
+    let r_and = run_cli(&["search", tmp.path.to_str().unwrap(), "--json", "受注", "顧客"]);
+    assert_eq!(r_and.status.code(), Some(1));
+    let r_part = run_cli(&[
+        "search",
+        tmp.path.to_str().unwrap(),
+        "--json",
+        "--partial",
+        "受注",
+        "顧客",
+    ]);
+    assert_eq!(r_part.status.code(), Some(0));
+    let data: Value = serde_json::from_str(&stdout_str(&r_part)).unwrap();
+    let ids: Vec<&str> = data["packs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, vec!["fx-customers", "fx-orders"]);
+
+    // Keyword lint + suggest on a dedicated receptacle.
+    let lint_tmp = TempDir::new("lint");
+    let body = format!(
+        "Storage uses PostgreSQL daily. The table `zebra_code` is internal. {}",
+        "あ".repeat(600)
+    );
+    write_pack(
+        &lint_tmp.path,
+        "lint-pack",
+        PackSpec {
+            title: Some("Lint対象パック"),
+            keywords: Some("[only]"),
+            body: Some(&body),
+            ..Default::default()
+        },
+    );
+    fs::write(
+        lint_tmp.path.join("MANIFEST.json"),
+        json!({"sources": [{"id": "src-lint-pack", "locator": "x", "covered_by": ["lint-pack"]}]})
+            .to_string(),
+    )
+    .unwrap();
+    assert_eq!(run_cli(&["index", lint_tmp.path.to_str().unwrap()]).status.code(), Some(0));
+
+    // Lint warnings fire but do not fail validation.
+    let r_val = run_cli(&["validate", lint_tmp.path.to_str().unwrap(), "--json"]);
+    assert_eq!(r_val.status.code(), Some(0), "{}", stdout_str(&r_val));
+    let vdata: Value = serde_json::from_str(&stdout_str(&r_val)).unwrap();
+    assert_eq!(vdata["ok"], true);
+    let warnings = vdata["warnings"].to_string();
+    assert!(warnings.contains("keyword lint: only 1 keyword"), "{warnings}");
+    assert!(warnings.contains("PostgreSQL"), "{warnings}");
+    assert!(warnings.contains("zebra_code"), "{warnings}");
+
+    // suggest returns exactly the uncovered candidates, in appearance order.
+    let r_sug = run_cli(&["suggest", lint_tmp.path.to_str().unwrap(), "lint-pack", "--json"]);
+    assert_eq!(r_sug.status.code(), Some(0), "{}", stderr_str(&r_sug));
+    let sdata: Value = serde_json::from_str(&stdout_str(&r_sug)).unwrap();
+    assert_eq!(sdata["candidates"], json!(["PostgreSQL", "zebra_code"]));
+    // suggest on a missing pack -> 1
+    assert_eq!(
+        run_cli(&["suggest", lint_tmp.path.to_str().unwrap(), "no-pack"]).status.code(),
+        Some(1)
+    );
+}

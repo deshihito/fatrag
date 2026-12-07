@@ -54,8 +54,12 @@ The agent generates a receptacle following `SPEC.md` and fixes it until `fatrag 
 ### CLI
 
 ```bash
+fatrag init <dir> --profile database   # scaffold a receptacle (READ.md / profiles embedded)
+fatrag manifest <src> -o <dir>         # generate a MANIFEST.json skeleton (sha256 + fetched_at)
+fatrag import <dir> <source-file> --id <id>   # import a source verbatim as a pack skeleton
 fatrag index <dir>                 # generate index.json / INDEX.md / sub-indexes
 fatrag validate <dir> --enterprise --json
+fatrag suggest <dir> <pack-id>     # keyword candidates for a pack (deterministic rules)
 fatrag search <dir> --parent sales --max-classification internal --modality text orders
 fatrag get <dir> sales-orders-schema --related
 fatrag get <dir> er-diagram --asset-path
@@ -128,7 +132,9 @@ Each profile defines only its differences from the core procedure.
 |---|---|
 | `frontmatter.rs` | Frontmatter parser (BOM/CRLF, inline and block arrays) and shared validators |
 | `index.rs` | Generation of `index.json`, `INDEX.md`, and sub-indexes |
-| `validate.rs` | Structure, broken links, orphans, reachability, MANIFEST, asset SHA-256, `--enterprise` validation |
+| `build_cmds.rs` | Build-side commands: `init` / `manifest` / `import` / `suggest` |
+| `lint.rs` | Deterministic keyword-candidate extraction shared by `validate` (keyword lint) and `suggest` |
+| `validate.rs` | Structure, broken links, orphans, reachability, MANIFEST, asset SHA-256, `--enterprise` validation, keyword lint warnings |
 | `search.rs` | Deterministic keyword search (`--parent` / `--max-classification` / `--modality` / `--json`) |
 | `get.rs` | Retrieval of packs, `--related`, and `--asset-path` |
 | `scan.rs` | Scanning for credentials, private keys, and PII (values masked) |
@@ -147,10 +153,22 @@ For internal or confidential data, follow `enterprise.md`.
 - `fatrag scan` detects API keys, private keys, tokens, and personal-information patterns before push, and reports values masked.
 - `parent`, `id`, `asset`, and index links all reject traversal outside their directory.
 
+## Example
+
+`examples/db-mini` is a completed miniature receptacle (dummy internal DB,
+database profile, `classification: internal` on every pack):
+`fatrag validate examples/db-mini --enterprise` passes with no warnings.
+
+## Distribution
+
+Prebuilt binaries for Linux / macOS / Windows are attached to GitHub
+Releases for tags `v*` (built by `.github/workflows/release.yml`).
+
 ## Roadmap
 
-- A completed example, `examples/db-mini` (a dummy internal DB)
-- Implementation of `fatrag init` / `manifest` / `import`, and distribution via GitHub Releases
+- No open items at the moment. Previously listed items — the `db-mini`
+  example, `fatrag init` / `manifest` / `import` / `suggest`, CI, and
+  GitHub Releases distribution — are implemented.
 
 ## License
 

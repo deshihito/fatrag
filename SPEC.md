@@ -85,6 +85,9 @@ updated: 2026-12-04
 }
 ```
 （`summary` / `classification` / `updated` / `modality` / `asset` / `mime` は pack に定義がある場合のみ出力する。これにより、読み手や CLI は pack 本文や原本を開かずに概要・機密区分・鮮度・モダリティを判定できる。）
+（`keywords` は frontmatter の値そのものに加え、`updated` がある場合は index 生成時に
+日付から機械導出したトークン（ISO 日付・西暦年・英語月名・`月名 西暦年`・日・月番号）が
+末尾に自動追加される。frontmatter 側は変更されない。詳細は `CLI.md` の `fatrag index` を参照。）
 
 `INDEX.md` および `index/**/*.md` は同じ情報の人間（AI）可読版。階層と掲載方針:
 - 第1階層（`INDEX.md`）: `parent` を持たないエントリと、第2階層（`index/<domain>.md`）へのリンクを載せる。
@@ -142,6 +145,9 @@ updated: 2026-12-04
 警告（exit 0）:
 - pack 本文がサイズ目安の範囲外
 - index ファイルのエントリ数が目安（60件）を超過
+- キーワード lint: `keywords` が3件未満、または本文中の候補語（バッククォート
+  内用語・日付表記・英大文字始まりの語/連語）が title / keywords に未カバー
+  （抽出規則は `CLI.md` の `fatrag validate` を参照）
 - ローカル `asset` ファイルサイズが目安（10 MiB）を超過（Git LFS または外部 URI の利用を推奨）
 - `missing` ソースの存在
 
