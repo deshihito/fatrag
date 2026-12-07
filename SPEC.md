@@ -145,6 +145,9 @@ updated: 2026-12-04
 警告（exit 0）:
 - pack 本文がサイズ目安の範囲外
 - index ファイルのエントリ数が目安（60件）を超過
+- キーワード lint: `keywords` が3件未満、または本文中の候補語（バッククォート
+  内用語・日付表記・英大文字始まりの語/連語）が title / keywords に未カバー
+  （抽出規則は `CLI.md` の `fatrag validate` を参照）
 - ローカル `asset` ファイルサイズが目安（10 MiB）を超過（Git LFS または外部 URI の利用を推奨）
 - `missing` ソースの存在
 
