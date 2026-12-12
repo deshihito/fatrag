@@ -25,8 +25,8 @@ fn read_pack_checked(
         return Err(format!("pack id escapes packs directory: '{pack_id}'"));
     }
     let text = fs::read_to_string(&canon).map_err(|e| e.to_string())?;
-    let (fm, _) =
-        parse_pack(&text, true).map_err(|e| format!("frontmatter parse error in '{pack_id}': {e}"))?;
+    let (fm, _) = parse_pack(&text, true)
+        .map_err(|e| format!("frontmatter parse error in '{pack_id}': {e}"))?;
     if let Some(mr) = max_rank {
         let cls = fm_get_str(&fm, "classification").unwrap_or("public");
         let rank = classification_rank(cls);
@@ -35,6 +35,21 @@ fn read_pack_checked(
         }
     }
     Ok((fm, text))
+}
+
+/// Read one pack's body (frontmatter stripped) through the same checked
+/// path as `get`. Used by search excerpt packing.
+pub(crate) fn read_pack_body(
+    root: &Path,
+    pack_id: &str,
+    max_rank: Option<u8>,
+) -> Result<String, String> {
+    let root_resolved = fs::canonicalize(root)
+        .map_err(|_| format!("not a fatrag receptacle directory: {}", root.display()))?;
+    let (_fm, text) = read_pack_checked(&root_resolved, pack_id, max_rank)?;
+    let (_fm, body) = parse_pack(&text, true)
+        .map_err(|e| format!("frontmatter parse error in '{pack_id}': {e}"))?;
+    Ok(body)
 }
 
 pub fn get_pack(
@@ -60,8 +75,12 @@ pub fn get_pack(
         },
     };
 
-    let root_resolved = fs::canonicalize(root)
-        .map_err(|_| (2, format!("not a fatrag receptacle directory: {}", root.display())))?;
+    let root_resolved = fs::canonicalize(root).map_err(|_| {
+        (
+            2,
+            format!("not a fatrag receptacle directory: {}", root.display()),
+        )
+    })?;
     if !root_resolved.join("packs").is_dir() {
         return Err((
             2,
