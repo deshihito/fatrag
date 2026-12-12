@@ -156,13 +156,22 @@ fatrag の構築と読みを、シェルから実行するための CLI の仕�
 - 動作: `INDEX.md` の内容を標準出力に出す（`READ.md` 手順1に対応）。
 - 終了コード: 成功 `0`。`INDEX.md` が無ければ `2`。
 
-### `fatrag search <dir> [--json] [--partial] [--parent <prefix>] [--max-classification <level>] [--modality <type>] [--] <keyword...>`
+### `fatrag search <dir> [--json] [--partial] [--expand] [--excerpt <budget>] [--parent <prefix>] [--max-classification <level>] [--modality <type>] [--] <keyword...>`
 
 - 入力: 1つ以上のキーワード。
   - `--parent <prefix>`: 指定したドメインまたはサブドメイン配下の pack のみに絞り込む（`<prefix>` 完全一致または `<prefix>/...`）。
   - `--max-classification <level>`: 指定した機密区分（`public` / `internal` / `confidential`）以下の pack のみに絞り込む。
   - `--modality <type>`: 指定したメディア種別（`text` / `image` / `pdf` / `audio` / `video` / `table`）の pack のみに絞り込む（省略された pack は `text` 扱い）。
   - `--partial`: 証拠が複数 pack に分散する質問向けの opt-in 拡張（下記の一致の定義を参照）。既定は付けない。
+  - `--expand`: PMI 共起によるクエリ拡張（opt-in、既定は無効）。`--partial` の
+    並びに対して、検索語ごとに最大2件の共起語を重み 0.3 で弱く追加する。
+    共起はフィルタ通過後の pack 本文を対象に、同一 pack 内の前後2行を窓として
+    検索時に計算する（索引形式は変えない）。共起2窓未満・PMI 1.5 未満の語は
+    追加しない。`--partial` を含意する。
+  - `--excerpt <budget>`: 文単位抜粋（opt-in）。`--partial` の上位10 pack の
+    本文から、検索語（`--expand` 時は拡張語も含む）に一致する文だけを
+    一致語の IDF 重みスコア順に、トークン概算（CJK 1文字=1、その他4文字=1）
+    の予算内に収まる範囲で貪欲に詰めて返す。`--partial` を含意する。
   - `--`: 以降をすべて検索キーワードとして扱う（`-` で始まる語を検索する場合）。
 - 動作: `index.json` の `title` / `keywords` に対する決定的なキーワード一致で
   候補 pack を返す（`READ.md` 手順1〜2の探索に対応）。
@@ -182,15 +191,19 @@ fatrag の構築と読みを、シェルから実行するための CLI の仕�
   - 複数の検索語は AND とする。すべての検索語がヒットした pack だけを返す。
     OR が必要な場合はコマンドを分けて実行する。
   - `--partial` を付けた場合のみ、全語一致の pack に加えて、一部の検索語に
-    だけ一致する pack も返す。並びは決定的で、一致した検索語の数が多い
-    pack が先に来て、同数では `index.json` の出現順を保つ（全語一致は
-    常に先行する）。スコア付けではなく一致数の数え上げであり、
-    確率的な並べ替えはしない。
+    だけ一致する pack も返す。並びは決定的で、一致した検索語の IDF 合算
+    スコア（IDF = ln((N-df+0.5)/(df+0.5)+1)、N と df はフィルタ通過後の
+    pack 母集団で数える）の高い順、同点では `index.json` の出現順を保つ。
+    希少語1語の一致が汎用語複数語の一致を上回ることがあるため、
+    全語一致が常に先行するとは限らない。
   - 正規化後に空文字列になる検索語は使い方のエラーとする。
 - 出力: 候補 pack の ID、タイトル、キーワード、所属 index を、
   `index.json` における出現順のまま返す。スコア付けや並べ替えはしない
-  （`--partial` 時は上記の一致数による決定的な並びになる）。
+  （`--partial` 時は上記の IDF 合算スコアによる決定的な並びになる）。
   `--json` 対応（`{"packs": [...]}` の形で、要素は `index.json` のエントリそのもの）。
+  `--excerpt` 時は `[pack-id] 文` の行をスコア順に返す。`--json` では
+  `{"excerpts": [{"pack", "text", "score", "tokens"}], "budget", "tokens"}`
+  の形になる。
 - 終了コード: 候補があれば `0`、候補が0件なら `1`、
   `index.json` が無い・読めない場合と引数エラーは `2`。
 

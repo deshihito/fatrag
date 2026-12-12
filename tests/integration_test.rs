@@ -876,3 +876,153 @@ fn test_search_regression_fixture_recall_and_keyword_lint() {
         Some(1)
     );
 }
+
+#[test]
+fn test_idf_ranking_excerpt_budget_and_pmi_expansion_cap() {
+    let tmp = TempDir::new("chrono-retrieval");
+    // 8 filler packs make alpha/beta common; gamma is rare.
+    for i in 0..8 {
+        write_pack(
+            &tmp.path,
+            &format!("p-filler-{i}"),
+            PackSpec {
+                title: Some("Filler"),
+                keywords: Some("[alpha, beta]"),
+                body: Some("apple banana cherry dragon elderberry fig grape hazel\n"),
+                ..Default::default()
+            },
+        );
+    }
+    write_pack(
+        &tmp.path,
+        "p-many",
+        PackSpec {
+            title: Some("Many common"),
+            keywords: Some("[alpha, beta]"),
+            body: Some("alpha beta together here. Nothing else follows.\n"),
+            ..Default::default()
+        },
+    );
+    write_pack(
+        &tmp.path,
+        "p-rare",
+        PackSpec {
+            title: Some("Rare"),
+            keywords: Some("[gamma]"),
+            body: Some("Gamma rays are rare. The gamma detector clicked twice. Unrelated filler sentence here.\n"),
+            ..Default::default()
+        },
+    );
+    // PMI seed: quokka always co-occurs with bilby/numbat/wombat.
+    write_pack(
+        &tmp.path,
+        "p-seed",
+        PackSpec {
+            title: Some("Seed"),
+            keywords: Some("[quokka]"),
+            body: Some("quokka bilby numbat wombat\nquokka bilby numbat wombat\nquokka bilby numbat wombat\nquokka bilby numbat wombat\n"),
+            ..Default::default()
+        },
+    );
+    write_pack(
+        &tmp.path,
+        "p-numbat",
+        PackSpec {
+            title: Some("Numbat"),
+            keywords: Some("[numbat]"),
+            body: Some("numbat notes only.\n"),
+            ..Default::default()
+        },
+    );
+    write_pack(
+        &tmp.path,
+        "p-wombat",
+        PackSpec {
+            title: Some("Wombat"),
+            keywords: Some("[wombat]"),
+            body: Some("wombat notes only.\n"),
+            ..Default::default()
+        },
+    );
+    // Background lines so co-occurrence is informative (PMI > 1.5).
+    let bg = (0..40)
+        .map(|i| format!("background{i} ordinary{i} mundane{i} routine{i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    write_pack(
+        &tmp.path,
+        "p-background",
+        PackSpec {
+            title: Some("Background"),
+            keywords: Some("[background]"),
+            body: Some(&bg),
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        run_cli(&["index", tmp.path.to_str().unwrap()])
+            .status
+            .code(),
+        Some(0)
+    );
+    let dir = tmp.path.to_str().unwrap();
+
+    // IDF ranking: one rare-term match outranks two common-term matches.
+    let r = run_cli(&[
+        "search",
+        dir,
+        "--json",
+        "--partial",
+        "alpha",
+        "beta",
+        "gamma",
+    ]);
+    assert_eq!(r.status.code(), Some(0), "{}", stderr_str(&r));
+    let data: Value = serde_json::from_str(&stdout_str(&r)).unwrap();
+    assert_eq!(data["packs"][0]["id"], "p-rare");
+
+    // Default AND semantics unchanged: no pack has both alpha and gamma.
+    let r_and = run_cli(&["search", dir, "--json", "alpha", "gamma"]);
+    assert_eq!(r_and.status.code(), Some(1));
+
+    // Excerpt: budget is respected and lines carry the pack id.
+    let r_ex = run_cli(&["search", dir, "--json", "--excerpt", "12", "gamma"]);
+    assert_eq!(r_ex.status.code(), Some(0), "{}", stderr_str(&r_ex));
+    let data: Value = serde_json::from_str(&stdout_str(&r_ex)).unwrap();
+    assert_eq!(data["budget"], 12);
+    assert!(data["tokens"].as_u64().unwrap() <= 12);
+    let excerpts = data["excerpts"].as_array().unwrap();
+    assert!(!excerpts.is_empty());
+    assert!(excerpts.iter().all(|e| e["pack"] == "p-rare"));
+    let r_ex_plain = run_cli(&["search", dir, "--excerpt", "50", "gamma"]);
+    assert_eq!(r_ex_plain.status.code(), Some(0));
+    assert!(stdout_str(&r_ex_plain)
+        .lines()
+        .all(|l| l.starts_with("[p-rare] ")));
+
+    // PMI expansion cap: at most 2 neighbours per query term. bilby/numbat
+    // win the alphabetical tie-break, so wombat is not expanded to.
+    let r_exp = run_cli(&["search", dir, "--json", "--expand", "quokka"]);
+    assert_eq!(r_exp.status.code(), Some(0), "{}", stderr_str(&r_exp));
+    let data: Value = serde_json::from_str(&stdout_str(&r_exp)).unwrap();
+    let ids: Vec<&str> = data["packs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_str().unwrap())
+        .collect();
+    assert!(ids.contains(&"p-seed"), "{ids:?}");
+    assert!(ids.contains(&"p-numbat"), "{ids:?}");
+    assert!(!ids.contains(&"p-wombat"), "{ids:?}");
+
+    // Without --expand, expansion-only packs do not appear.
+    let r_noexp = run_cli(&["search", dir, "--json", "--partial", "quokka"]);
+    let data: Value = serde_json::from_str(&stdout_str(&r_noexp)).unwrap();
+    let ids: Vec<&str> = data["packs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, vec!["p-seed"]);
+}

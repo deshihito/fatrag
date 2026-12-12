@@ -135,7 +135,7 @@ Each profile defines only its differences from the core procedure.
 | `build_cmds.rs` | Build-side commands: `init` / `manifest` / `import` / `suggest` |
 | `lint.rs` | Deterministic keyword-candidate extraction shared by `validate` (keyword lint) and `suggest` |
 | `validate.rs` | Structure, broken links, orphans, reachability, MANIFEST, asset SHA-256, `--enterprise` validation, keyword lint warnings |
-| `search.rs` | Deterministic keyword search (`--parent` / `--max-classification` / `--modality` / `--json`) |
+| `search.rs` | Deterministic keyword search (`--parent` / `--max-classification` / `--modality` / `--json`); `--partial` ranks by IDF-weighted matched terms, `--expand` adds PMI co-occurrence query expansion (max 2 terms per query term, weight 0.3), `--excerpt <budget>` packs matching sentences from the top packs into a token budget |
 | `get.rs` | Retrieval of packs, `--related`, and `--asset-path` |
 | `scan.rs` | Scanning for credentials, private keys, and PII (values masked) |
 | `diff.rs` | sha256 diff of `MANIFEST.json` files |
